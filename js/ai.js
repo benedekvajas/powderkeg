@@ -1,0 +1,103 @@
+// Computer riders. They use the same sim and the same inputs as the player.
+import * as M from './mountain.js';
+import { clamp, wrapPi, rng, TAU } from './util.js';
+
+const w = {};
+export class Bot {
+  constructor(sim, { skill = .7, style = .5, seed = 1, aggro = .2 } = {}) {
+    this.sim = sim; sim.fresh = true; this.skill = skill; this.style = style; this.aggro = aggro; this.rnd = rng(seed);
+    this.lane = (this.rnd() * 2 - 1) * .5; this.goal = null; this.seen = new Set(); this.plan = null; this.side = this.rnd() < .5 ? -1 : 1; this.wasAir = false; this.laneT = 0; this.asked = null; this.route = null;
+  }
+  think(dt, others = []) {
+    const S = this.sim, I = S.input, r = this.rnd;
+    I.shove = false; I.reset = false;
+    if (S.mode === 'crash') { I.jump = r() < .3; I.steer = I.pitch = I.grabs = 0; I.boost = false; return; }
+    if (S.mode === 'air') return this.fly(I);
+    this.wasAir = false; this.plan = null; I.grabs = 0;
+    if (S.mode === 'rail') { // the same balance as the player, read a little late
+      this.balT = (this.balT || 0) - dt; if (this.balT < 0) { this.balT = .36 - this.skill * .16; this.hand = clamp(-(S.bal * 2.4 + S.balV * .75) + (r() - .5) * (2.6 - this.skill * 1.3), -1, 1); }
+      I.steer = this.hand; I.pitch = 0; I.jump = S.railD > S.rail.total * (.6 + this.skill * .32); I.boost = S.od > 0;
+      if (S.segT > .7 && r() < dt * this.style * 2.2) I.grabs = 1 << Math.floor(r() * 4); return;
+    }
+
+    const W = M.widthAt(S.s), v = S.speed, pipe = M.pipeAt(S.s) > .5;
+    if ((this.laneT -= dt) < 0) { this.lane = clamp(this.lane + (r() - .5) * .7, -.6, .6); this.laneT = 1.5 + r() * 2; }
+    let pT = this.lane * W;
+    const sec = M.sectionAt(S.s + 40);
+    if (sec.ridge || M.sectionAt(S.s).ridge) { const sd = Math.abs(S.p) > 3 ? Math.sign(S.p) : this.side; pT = sd * (15 + this.lane * 6); }
+
+    // A side route coming up: bold and skilled riders go for it now and then
+    if (!this.route) { const q = M.ROUTES.find(q => S.s > q.s0 - 105 && S.s < q.s0 - 10); if (q && this.asked !== q) { this.asked = q; if (Math.abs(S.p - q.at[0][1]) < (q.under || !S.plain ? 20 : 28) && r() < (this.dare ?? .1 + this.skill * .3)) { this.route = q; this.goal = null; } } }
+    else if (S.s > this.route.s1 - 4 || (S.s > this.route.s0 + 45 && !S.route)) this.route = null;
+    const line = this.route;
+    // Choose the next ramp or rail worth riding
+    if (this.goal && S.s > this.goal.s + (this.goal.t === 'kicker' ? this.goal.len : 0)) this.goal = null;
+    if (!this.goal && !line) for (const f of [...M.kickers, ...M.rails]) {
+      if (f.s < S.s + 8 || f.s > S.s + 95 || this.seen.has(f)) continue;
+      if (f.fly) { this.seen.add(f); continue; }
+      const must = f.t === 'kicker' && f.w > 30, reach = Math.abs(f.t === 'kicker' ? f.p - S.p : f.p0 - S.p) < (f.s - S.s) * (f.t === 'kicker' ? .42 : .3);
+      if (!must && ((M.sectionAt(f.s).ridge && Math.sign(f.p ?? f.p0) !== Math.sign(S.p)) || !reach)) continue;
+      if (!must) this.seen.add(f);
+      if (must || r() < .35 + this.style * .5) { if (!this.goal || f.s < this.goal.s) this.goal = f; }
+    }
+    if (S.plain && !line) pT = this.lineUp(pT, W);
+    const g = this.goal;
+    if (g) pT = g.t === 'kicker' ? (g.w > 30 ? clamp(S.p, -9, 9) : g.p + this.lane * g.w * .3) : g.p0;
+    let look = g && g.t === 'rail' ? 6 + v * .3 : 9 + v * .5;
+    if (line) { look = 7 + v * .42; pT = M.routeP(line, S.s + look); for (const [s, d] of line.ob) if (s > S.s - 1 && s < S.s + 34) pT = M.routeP(line, S.s + look) - Math.sign(d) * 1.5; }
+    if (pipe) { look = 15 + v * .1; pT = this.side * (this.style > .35 ? 17 : 6); if (Math.abs(S.p) > 9 && S.landT < .6) this.side = -Math.sign(S.p); }
+
+    // Out for revenge: ride alongside whoever it is
+    if (this.hunt && !line) { const h = this.hunt, d = h.s - S.s; if (Math.abs(d) < 26 && M.pipeAt(S.s) < .3) { this.goal = null; pT = clamp(h.p + (S.p > h.p ? 1.5 : -1.5), -W + 2, W - 2); look = 7 + v * .3; } }
+    // Dodge
+    if (!line && !(g && g.w > 30)) for (let b = Math.floor(S.s / 20), i = b; i <= b + 2; i++) for (const o of M.obBucket.get(i) || []) {
+      const ds = o.s - S.s; if (ds < 0 || ds > 14 + v) continue;
+      const pAt = S.p + (pT - S.p) * clamp(ds / look); const m = o.r * o.scale + 1.9;
+      if (Math.abs(pAt - o.p) < m) { const sd = o.p > W - 3 ? -1 : o.p < -W + 3 ? 1 : Math.sign(pAt - o.p) || 1; pT = o.p + sd * (m + 1.2); look = Math.max(8, ds); }
+    }
+    M.toWorld(S.s + look, pT, w);
+    const want = Math.atan2(w.x - S.pos.x, -(w.z - S.pos.z)), err = wrapPi(want - S.yaw);
+    I.steer = clamp(err * (pipe ? 3 : 2.6), -1, 1);
+    I.pitch = Math.abs(err) > .75 && v > 24 && !pipe ? -.6 : Math.abs(err) < .25 ? 1 : 0;
+
+    // Load on the way up, pop at the lip
+    const k = M.kickers.find(k => S.s > k.s - 10 && S.s < k.s + k.len && Math.abs(S.p - k.p) < k.w / 2);
+    if (k) I.jump = S.s < k.s + k.len - .6 - v * .012;
+    else if (pipe) I.jump = Math.abs(S.p) > 6 && Math.abs(S.p) < 13.4 && Math.sign(S.p) === this.side && this.style > .35;
+    else if (g && g.t === 'rail' && Math.abs(S.p - g.p0) < 2.6) { const ds = g.s - S.s; I.jump = ds < v * .85 && ds > v * .16; if (I.jump) I.steer *= .7; } // load, then pop onto the rail
+    else I.jump = false;
+    if (I.jump) { I.pitch = 0; if (k) I.steer *= .6; }
+    I.boost = S.od > 0 || (Math.abs(err) < .3 && S.meter > (this.boostOn ? .06 : .45 - this.skill * .2)); this.boostOn = I.boost;
+    this.age = (this.age || 0) + dt;
+    if (this.age > 14 && S.shoveCd < -5 && r() < this.aggro * dt * 2) for (const o of others) if (o !== S && !o.player && o.mode !== 'crash' && o.immune <= 0 && o.pos.distanceTo(S.pos) < 2.6) I.shove = true;
+    // Riders remember who floored them
+    if (S.grudge && S.shoveCd < 0 && S.grudge.mode !== 'crash' && S.grudge.immune <= 0 && S.grudge.pos.distanceTo(S.pos) < 3 && r() < dt * 3) { I.shove = true; S.grudge = null; }
+  }
+  /** Item races: aim for the next box or boost pad that is within reach. */
+  lineUp(pT, W) {
+    const S = this.sim; let best = null; if (this.want && S.s > this.want.s - 2) this.want = null; if (this.want) return this.want.p;
+    for (const b of M.boxes) if (b.s > S.s + 10 && b.s < S.s + 85 && !this.seen.has(b)) { this.seen.add(b); const L = b.ps.filter(p => Math.abs(p - S.p) < (b.s - S.s) * .35).sort((x, y) => Math.abs(x - this.lane * W) - Math.abs(y - this.lane * W)); if (L.length && this.rnd() < .55 + this.skill * .4) best = { s: b.s, p: L[0] }; }
+    for (const q of M.pads) if (!best && q.s > S.s + 8 && q.s < S.s + 60 && !this.seen.has(q)) { if (Math.abs(q.p - S.p) > (q.s - S.s) * .35 || Math.abs(q.p) > W) continue; this.seen.add(q); if (this.rnd() < .35 + this.skill * .55) best = { s: q.s + 3, p: q.p }; }
+    this.want = best; return best ? best.p : pT;
+  }
+  fly(I) {
+    const S = this.sim, r = this.rnd; if (S.plain) { I.steer = I.pitch = 0; I.jump = false; return; }
+    if (!this.wasAir) {
+      this.wasAir = true; const T = S.ttl - .55; this.plan = null;
+      if (T > .25 && r() < .5 + this.style * .5) {
+        const flip = T > .9 && r() < this.style * .75, dir = r() < .5 ? -1 : 1, rate = 5.6 + S.stats.spin * .34, fr = 4.1 + S.stats.spin * .24;
+        const eff = T * (.6 + this.skill * .4);
+        const halves = flip ? 0 : Math.max(0, Math.floor((eff - .3) * rate / Math.PI));
+        const flips = flip ? Math.max(0, Math.floor((eff - .25) * fr / TAU)) : 0;
+        this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0 };
+      }
+    }
+    const P = this.plan; I.steer = I.pitch = 0; I.jump = false; I.grabs = 0; I.boost = false; if (!P) return;
+    if (P.sup) { if (S.ttl > .4 && !(S.super && S.super.done) && !S.airSupers.length) { I.boost = true; I.grabs = P.grab; } return; }
+    if (S.ttl > .4) {
+      if (Math.abs(S.spin) + Math.abs(S.wSpin) * .25 < P.spin) I.steer = P.dir;
+      if (Math.abs(S.flip) + Math.abs(S.wFlip) * .25 < P.flips) I.pitch = P.dir;
+    }
+    if (S.airT > .2 && S.ttl > .45) I.grabs = P.grab;
+  }
+}

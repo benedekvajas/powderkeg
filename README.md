@@ -1,0 +1,38 @@
+# Powderkeg
+
+A snowboarding game that runs in the browser. One huge mountain, tricks that light the Fuse, races against five rivals, and an item race for up to six friends.
+
+Works best in a current Chrome, Edge or Firefox with a graphics card. Keyboard, or a PlayStation or Xbox controller.
+
+## Put it online with GitHub Pages
+
+1. Put the files of this folder in the top level of the repository, on the `main` branch.
+2. In the repository, open **Settings**, then **Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and press **Save**.
+4. After a minute or two the address of the game appears on that same page.
+
+There is nothing to build. To try it on your own computer, run `python -m http.server` in this folder and open `http://localhost:8000`.
+
+## Racing friends
+
+Choose **Item race**, then **Race friends**, and send the invitation link or the room code. Nobody needs an account.
+
+- Browsers connect directly to each other. Free public servers only introduce the players, and see neither names nor the race.
+- Players in the same room can see each other's internet address, as in any direct connection.
+- Some strict networks (offices, some mobile providers) block direct connections. Those players cannot join from that network.
+
+## Saves
+
+Progress is kept in the browser. It is not shared between browsers or computers.
+
+## Licences of what is included
+
+| Part | Licence |
+|---|---|
+| [three.js](https://threejs.org) | MIT, `licenses/three.js.txt` |
+| [Trystero](https://github.com/dmotz/trystero) | MIT, `licenses/trystero.txt` |
+| [noble-secp256k1](https://github.com/paulmillr/noble-secp256k1) | MIT, `licenses/noble-secp256k1.txt` |
+| Dela Gothic One | SIL Open Font License, `licenses/dela-gothic-one.txt` |
+| Barlow Semi Condensed | SIL Open Font License, `licenses/barlow-semi-condensed.txt` |
+
+All models, tracks, music and sounds were made for this game.

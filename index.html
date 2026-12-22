@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Powderkeg</title>
+<meta name="description" content="Powderkeg, a snowboarding game in the browser: one huge mountain, tricks, races, and an item race with friends.">
+<meta name="powderkeg:direct" content="">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%226%22%20fill%3D%22%2304222b%22%2F%3E%3Cpath%20d%3D%22M4%2025%2013%209l5%208%203-4%207%2012z%22%20fill%3D%22%23fff%22%2F%3E%3Ccircle%20cx%3D%2223%22%20cy%3D%228%22%20r%3D%223.4%22%20fill%3D%22%23ff5a1f%22%2F%3E%3C%2Fsvg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+<div id="hud" hidden>
+  <div id="white"></div>
+  <div id="smear"></div>
+  <div id="inloo"></div>
+  <div id="pos"><b></b><span></span></div>
+  <div id="clock"></div>
+  <div id="score"><b>0</b><span id="goal"></span></div>
+  <div id="stake" hidden></div>
+  <div id="rival"></div>
+  <div id="chat"></div>
+  <div id="line"><i id="me"></i></div>
+  <div id="combo"><div id="ctricks"></div><div id="cpts"></div><i id="ctime"></i><div id="ckeep"></div></div>
+  <div id="behind"></div>
+  <div id="airtrick"></div>
+  <div id="call"></div>
+  <div id="tip"></div>
+  <div id="speed"><b>0</b><span>km/h</span></div>
+  <div id="fuse"><div id="charges"></div><div id="kit" hidden></div><div id="bar"><i></i><em></em></div><span id="fuselabel">Fuse</span></div>
+  <div id="item" hidden></div>
+  <div id="threat"></div>
+  <div id="place"></div>
+  <div id="school" hidden></div>
+  <div id="bal"><svg viewBox="0 0 200 112" aria-hidden="true"><path d="M20.300 83.500A90 90 0 0 1 43 38.300" class="end"/><path d="M157 38.300A90 90 0 0 1 179.700 83.500" class="end"/><path d="M50 32.500A90 90 0 0 1 150 32.500" class="mid"/><g class="needle"><path d="M100 98L94 28L100 14L106 28Z"/></g><circle cx="100" cy="100" r="8"/></svg><span></span></div>
+</div>
+<div id="intro"></div>
+<div id="lost"></div>
+<div id="fps" hidden></div>
+<div id="count"></div>
+<div id="fade"></div>
+<main id="ui"></main>
+<div id="touch" hidden><div id="stick"><i></i></div><button data-t="pause">II</button><button data-t="grab2">Mute</button><button data-t="grab1">Indy</button><button data-t="boost">Boost</button><button data-t="fire" hidden>Fire</button><button data-t="shove" hidden>Shove</button><button data-t="jump">Jump</button></div>
+<div id="load"><h1>Powderkeg</h1><p id="loadmsg">Shaping the mountain</p><div><i></i></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

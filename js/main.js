@@ -356,7 +356,7 @@ class Game {
     } else { this.was = 0; if (this.calm > 9 && ms < .0172 && this.scale < 1 && (this.raised = this.raised || 0) < 4) { this.raised++; this.calm = 0; this.scale = Math.min(1, this.scale * 1.15); this.resize(); } }
   }
   tick(dt) {
-    In.pollMenu(); this.time += dt; uniforms.time.value = this.time; if (this.queue.length) this.scenery.build(this.queue.shift());
+    In.pollMenu(); if (this.ui.screen === 'how') this.ui.check(); this.time += dt; uniforms.time.value = this.time; if (this.queue.length) this.scenery.build(this.queue.shift());
     this.net.update(); if (this.ui.screen === 'lobby') this.ui.lobbyLive(); if (this.tableChanged && this.ui.screen === 'results' && this.ev?.net) { this.tableChanged = false; this.standings(this.result); this.ui.results(this.result); }
     if (this.state === 'load') return; let f;
     if (this.showing) f = this.showcase(dt);

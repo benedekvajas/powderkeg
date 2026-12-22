@@ -3,7 +3,7 @@ import { ROUTES } from './mountain.js';
 import * as M from './mountain.js';
 import * as C from './career.js';
 import { clamp, fmtNum, fmtTime, lerp } from './util.js';
-import { onMenu, say, prompts, scheme } from './input.js';
+import { onMenu, say, prompts, scheme, arriving } from './input.js';
 import { POWERS, FIRE } from './powers.js';
 import { grudges } from './rivals.js';
 import { Run, STOPS, REFLEX, GEAR, SLOT, nameOf, kindOf, boss } from './run.js';
@@ -17,6 +17,8 @@ const medal = (n, big = '') => `<i class="medal m${n || 0} ${big}" title="${['No
 
 const typeTag = (t, big = '') => `<span class="type ${big}" style="--c:${C.COLOR[t]}"><i>${ICON[t]}</i>${C.TYPE[t]}</span>`;
 const times = n => n === 0 ? 'zero times' : n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const PADNAMES = { ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'PS'], xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'Home'] };
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
 export class UI {
   constructor(game) {
@@ -176,12 +178,18 @@ export class UI {
     if (from) this.howFrom = from; const pad = prompts.pad, tab = this.howTab || (scheme() === pad ? 'pad' : 'keys'), set = tab === 'pad' ? pad : 'wasd', K = t => say(t, set), kb = tab === 'keys';
     const box = (t, sub, rows) => `<div class="moves"><h3>${t}</h3><p>${K(sub)}</p><ul>${rows.map(([k, n, d]) => `<li><span class="btns">${K(k)}</span><b>${n}</b>${d ? `<small>${K(d)}</small>` : ''}</li>`).join('')}</ul></div>`;
     const seq = (n, steps, w) => `<li><b>${n}</b><span class="seq">${steps.map(x => `<i>${K(x)}</i>`).join('<em></em>')}</span><small>${w}</small></li>`;
-    this.show('how', `<section class="page"><div class="head"><h2>Controls and combos</h2><div class="tabs">${[['ps', 'PlayStation'], ['xbox', 'Xbox'], ['keys', 'Keyboard and mouse']].map(([k, n]) => `<button data-a="howSet:${k}" id="h-${k}" class="${(kb ? 'keys' : pad) === k ? 'on' : ''}" ${(kb ? 'keys' : pad) === k ? 'autofocus' : ''}>${n}</button>`).join('')}</div><button class="btn" data-a="leaveHow">Back</button></div><div class="howto">
+    this.show('how', `<section class="page"><div class="head"><h2>Controls and combos</h2><div class="tabs">${[['ps', 'PlayStation'], ['xbox', 'Xbox'], ['keys', 'Keyboard and mouse']].map(([k, n]) => `<button data-a="howSet:${k}" id="h-${k}" class="${(kb ? 'keys' : pad) === k ? 'on' : ''}" ${(kb ? 'keys' : pad) === k ? 'autofocus' : ''}>${n}</button>`).join('')}</div><button class="btn" data-a="leaveHow">Back</button></div><div id="check"></div><div class="howto">
       ${box('On the snow', 'Tricks fill the Fuse, boost spends it', [['{lr}', 'Carve'], ['{up}', 'Tuck', 'Faster in a straight line'], ['{down}', 'Brake'], ['{jump}', 'Jump', 'Hold to load, let go at the lip'], [kb ? '{boost} {mr}' : '{boost}', 'Boost'], ['{g1} {g2}', 'Butter', 'After a landing. Carries the combo']])}
       ${box('In the air', 'Let go of everything before you land', [['{lr}', 'Spin'], ['{ud}', 'Flip', '{up} front, {down} back'], [kb ? '{g1} {ml}' : '{g1}', 'Indy grab'], ['{g2}', 'Mute grab'], ['{g4}', 'Method grab'], ['{g8}', 'Stalefish grab']])}
       ${box('On a rail', 'Jump and come down on top to get on', [['{lr}', 'Balance', 'Push away from the needle'], ['{g1}', 'Nosepress'], ['{g2}', 'Tailpress'], ['{g4}', 'Boardslide'], ['{g8}', 'Bluntslide'], ['{jump}', 'Tap to hop, hold to leave', 'Spin on the way']])}
       ${box('Any time', 'Items in item races, abilities in Short Fuse', [['{shove}', 'Shove a rival', 'Or your second ability'], ['{power}', 'Use your item', 'Or your first ability'], ['{look}', 'Look back'], ['{reset}', 'Back on the track'], ['{pause}', 'Pause']])}</div>
       <ul class="combos">${seq('Perfect pop', ['Hold {jump}', 'Let go right at the lip'], 'Higher, with a push')}${seq('720 Indy', ['{jump}', '{right} + {g1}', 'Let go', 'Land'], 'Two moves in one trick score more')}${seq('Backflip Method', ['{jump}', '{down} + {g4}', 'Let go', 'Land'], 'Press the direction once you are in the air')}${seq('Long combo', ['Trick', 'Land, hold {g1}', '{jump}', 'Trick'], 'Each new trick raises the multiplier, up to ten times')}${seq('Rail combo', ['{jump} onto it', '{g1}', '{g4}', '{jump} + {right}'], 'Each kind of grind counts once per rail')}${seq('Signature trick', ['Fuse lit', 'Big jump', 'Hold {boost} + {g1}'], 'Four of them make you stronger, nine give a minute of free boost')}</ul></section>`, () => this.leaveHow());
+  }
+  /** Lights up whatever arrives, so a dead key or a faulty controller shows at once. Called every frame while the screen is open. */
+  check() {
+    const el = $('#check'); if (!el) return; const a = arriving(), N = PADNAMES[prompts.pad], dir = [a.x < -.3 ? 'left' : a.x > .3 ? 'right' : '', a.y < -.3 ? 'up' : a.y > .3 ? 'down' : ''].filter(Boolean).join(' and '), on = [...a.keys, ...a.buttons.map(i => N[i] || 'Button ' + (i + 1)), ...(dir ? ['Stick ' + dir] : [])];
+    const html = `<b>${on.length ? 'Working' : 'Test your keys'}</b><span>${on.length ? on.map(k => `<span class="key">${esc(k)}</span>`).join(' ') : 'Hold any key or button. It shows up here if the game can see it.'}</span><small>${a.pad ? `Controller: ${esc(a.pad)}.${a.stuck ? ' It reports a direction as held all the time, so the game ignores that direction.' : ''}` : 'No controller found. A connected one shows up after you press a button on it.'}</small>`;
+    if (html !== this.checkWas || !el.firstChild) el.innerHTML = this.checkWas = html;
   }
   howSet(k) { this.howTab = k === 'keys' ? 'keys' : 'pad'; if (k !== 'keys') { C.save.opt.pad = prompts.pad = k; C.store(); } this.how(); $('#h-' + k)?.focus(); }
   leaveHow() { this.howFrom = null; if (this.g.ev && this.g.state === 'play') this.pauseMenu(); else this.title(); }

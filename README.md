@@ -13,7 +13,16 @@ Works best in a current Chrome, Edge or Firefox with a graphics card. Keyboard, 
 3. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and press **Save**.
 4. After a minute or two the address of the game appears on that same page.
 
-There is nothing to build. To try it on your own computer, run `python -m http.server` in this folder and open `http://localhost:8000`.
+## Full screen on a phone
+
+The game is played with a controller connected over Bluetooth; there are no touch controls.
+
+- **iPhone and iPad:** open the address in Safari, tap **Share**, then **Add to Home Screen**. Started from that icon, the game fills the whole screen. Safari itself cannot do that for games on an iPhone.
+- **Android:** open the address in Chrome, then **Add to Home screen** from its menu.
+
+## Try it on your own computer
+
+There is nothing to build. Run `python -m http.server` in this folder and open `http://localhost:8000`.
 
 ## Racing friends
 

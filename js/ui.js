@@ -4,6 +4,7 @@ import * as M from './mountain.js';
 import * as C from './career.js';
 import { clamp, fmtNum, fmtTime, lerp, noise } from './util.js';
 import { onMenu, say, prompts, scheme, arriving } from './input.js';
+import { phone } from './phone.js';
 import { POWERS, FIRE } from './powers.js';
 import { grudges } from './rivals.js';
 import { Run, STOPS, REFLEX, GEAR, SLOT, nameOf, kindOf, boss } from './run.js';
@@ -56,7 +57,7 @@ export class UI {
     burntEdge(); addEventListener('resize', () => { this.ropeH = 0; this.rope(); }); onMenu(k => this.key(k));
   }
   key(k) {
-    const g = this.g, A = $('#ask'), ask = !A.hidden;
+    const g = this.g, A = $('#ask'), ask = !A.hidden; if (g.plug?.up) return;
     if (!ask && !this.screen) { if (k === 'pause' || k === 'back') g.pause(true); return; } // 'cancel' is the pad's circle: an ability while riding, back in menus
     if (k === 'cancel') k = 'back';
     if (ask && (k === 'pause' || k === 'back')) { g.audio.fx('back'); this.stay(); return; }
@@ -68,14 +69,14 @@ export class UI {
     if (k === 'ok') { cur.click(); return; }
     const a = cur.getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2; let best = null, bd = 1e9;
     for (const b of all) { if (b === cur) continue; const r = b.getBoundingClientRect(), dx = clamp(x, r.left, r.right) - x, dy = clamp(y, r.top, r.bottom) - y, X = r.left + r.width / 2 - x, Z = r.top + r.height / 2 - y; const ok = k === 'up' ? Z < -4 && dy < -1 : k === 'down' ? Z > 4 && dy > 1 : k === 'left' ? X < -4 && dx < -1 : X > 4 && dx > 1; if (!ok) continue; const v = k === 'up' || k === 'down'; const d = (v ? Math.abs(dy) : Math.abs(dx)) + (v ? Math.abs(dx) : Math.abs(dy)) * 2.5 + Math.hypot(X, Z) * .05; if (d < bd) { bd = d; best = b; } }
-    if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); g.audio.fx('move'); }
+    if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); g.audio.fx('move'); } else if (k === 'up' || k === 'down') for (const e of [ui, ui.firstElementChild]) e?.scrollBy({ top: (k === 'up' ? -.5 : .5) * phone.H, behavior: 'smooth' }); // no button that way: there may be more to read
   }
   show(name, html, back = null, focus) { $('#lost').className = $('#intro').className = ''; this.screen = name; this.back = back; ui.innerHTML = html; ui.scrollTop = 0; const f = focus ? ui.querySelector(focus) : ui.querySelector('[autofocus]') || ui.querySelector('button:not(:disabled):not(.leave)'); if ($('#ask').hidden) f?.focus({ preventScroll: true }); $('#hud').hidden = name !== '' && name !== 'pause'; ui.querySelectorAll('.menu button').forEach((b, i) => b.style.setProperty('--i', i)); this.rope(); }
   /** The fuse along the left burns down to whatever is highlighted. */
   rope() {
-    const e = $('#rope'), on = /^(title|free|options|pause|giveUp|graduate)$/.test(this.screen) && innerWidth > 820; if (e.hidden === on) e.hidden = !on; if (!on) return; const H = innerHeight;
+    const e = $('#rope'), on = /^(title|free|options|pause|giveUp|graduate)$/.test(this.screen) && phone.W > 820; if (e.hidden === on) e.hidden = !on; if (!on) return; const H = phone.H;
     if (this.ropeH !== H) { this.ropeH = H; let d = `M74 ${H * .16}Q${ropeX(0, H) + 4} ${H * .15} ${ropeX(H * .24, H)} ${H * .24}`; for (let y = H * .24 + 20; y < H + 20; y += 20) d += `L${ropeX(y, H).toFixed(1)} ${y}`; const L = (c, w, x = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" ${x}/>`; e.innerHTML = `<svg width="74" height="${H}">${L('#17130f', 13)}${L('#4b4238', 8, 'stroke-dasharray="7 3"')}</svg><svg class="un" width="74" height="${H}">${L('#6d5f45', 13)}${L('#efe3c2', 9.5)}${L('#a8966c', 9.5, 'stroke-dasharray="2.500 5.500"')}</svg><b>${[0, 47, 100, 160, 215, 290, 330].map((a, i) => `<i style="--a:${a}deg;animation-delay:${-i * .07}s"></i>`).join('')}</b>`; }
-    const f = document.activeElement, r = ui.contains(f) && f.getBoundingClientRect(), y = r ? clamp(r.top + r.height / 2, H * .24, H - 30) : H * .5; e.children[1].style.clipPath = `inset(${y}px -40px 0 -40px)`; e.children[2].style.transform = `translate(${ropeX(y, H)}px,${y}px)`;
+    const f = document.activeElement, r = ui.contains(f) && f.getBoundingClientRect(), y = r ? clamp((r.top + r.height / 2) / phone.k, H * .24, H - 30) : H * .5; e.children[1].style.clipPath = `inset(${y}px -40px 0 -40px)`; e.children[2].style.transform = `translate(${ropeX(y, H)}px,${y}px)`;
   }
   hide() { $('#ask').hidden = true; this.screen = ''; this.back = null; ui.innerHTML = ''; this.rope(); $('#hud').hidden = false; $('#view').focus({ preventScroll: true }); }
   act(b) { const [f, a] = (b.dataset.a || '').split(':'); if (this[f]) this[f](a, b); else if (this.g[f]) this.g[f](a); }
@@ -95,7 +96,7 @@ export class UI {
   }
   /** Everything that is not the main mode. */
   lab() {
-    const n = C.medalCount(); if (this.g.state !== 'attract') this.g.attract(); const L = [['map', 'Ride the mountain', `Races, trick events and medals${n ? `. You have ${n} of ${C.EVENTS.length}` : ''}`], ['city', 'Ride the city', 'Halogen, a city at night'], ['run', `Short Fuse${C.save.run && !C.save.run.over ? ': carry on' : ''}`, 'Three races, three lives, random gear'], ['items', 'Item race', 'Boxes, ten items, no tricks'], ['modes', 'Game modes', 'Five modes and two experiments'], ['school', 'Trick school', 'Learn every trick in three minutes'], ['free', 'Freeride', 'No clock, no rivals'], ['how:lab', 'Their controls', 'A few buttons differ from the Brown Run']];
+    const n = C.medalCount(); if (this.g.state !== 'attract') this.g.attract(); const L = [['map', 'Ride the mountain', `Races, trick events and medals${n ? `. You have ${n} of ${C.EVENTS.length}` : ''}`], ['city', 'Ride the city', 'Halogen, a city at night'], ['run', `Short Fuse${C.save.run && !C.save.run.over ? ': carry on' : ''}`, 'Three races, three lives, random gear'], ['items', 'Item race', 'Boxes, ten items, no tricks'], ['modes', 'Game modes', 'Five modes and two experiments'], ['school', 'Trick school', 'Learn every trick in three minutes'], ['free', 'Freeride', 'No clock, no rivals'], ['how:lab', 'Their controls', 'A few buttons differ from The Keg Run']];
     this.show('lab', `<section class="title lab"><h2>Experimental</h2><p class="foot">Older modes and ideas we are trying out. They stay playable and may change.</p><div class="menu">${L.map(([a, t, d], i) => `<button data-a="${a}" ${i ? '' : 'autofocus'}>${t}<small>${d}</small></button>`).join('')}<button data-a="title">Back</button></div></section>`, () => this.title());
   }
   /** The game modes and the two experiments, one row each. */

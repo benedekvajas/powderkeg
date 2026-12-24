@@ -36,6 +36,7 @@ import { Run, boss } from './run.js';
 import { UI } from './ui.js';
 import { Net } from './net.js';
 import * as In from './input.js';
+import * as Phone from './phone.js';
 import { clamp, damp, lerp, rng, smooth, wrapPi, fmtTime, fmtNum } from './util.js';
 
 const $ = s => document.querySelector(s), STEP = 1 / 120;
@@ -59,16 +60,16 @@ class Game {
     this.gpu = ''; try { const x = r.getContext().getExtension('WEBGL_debug_renderer_info'); this.gpu = r.getContext().getParameter(x ? x.UNMASKED_RENDERER_WEBGL : r.getContext().RENDERER) || ''; } catch { /* keep blank */ }
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(68, 1, .15, 6000); this.env = new Environment(this.scene); this.audio = new Audio(C.save.opt);
     this.time = 0; this.acc = 0; this.state = 'attract'; this.racers = []; this.scale = 1; this.slow = 0; this.shake = 0; this.flash = 0; this.dir = new THREE.Vector3(0, 0, -1); this.camP = new THREE.Vector3(); this.look = new THREE.Vector3(); this.st = { time: 0, place: 1, gap: 0 }; this.queue = [];
-    this.brown = new BrownRun(this); this.net = new Net(this); this.ui = new UI(this); In.setupTouch($('#touch')); In.setupMouse(this.canvas); In.setup(C.save.opt); this.touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; document.body.classList.toggle('touching', this.touch);
+    this.brown = new BrownRun(this); this.net = new Net(this); this.ui = new UI(this); In.setupTouch($('#touch')); if (!Phone.phone.on) In.setupMouse(this.canvas); else In.device.kind = 'pad'; In.setup(C.save.opt); this.touch = !Phone.phone.on && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; document.body.classList.toggle('touching', this.touch);
     addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play' && !this.paused) this.pause(true); });
     document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && this.state === 'play' && !this.finished && !this.ui.screen) this.pause(true); }); // in full screen the browser keeps Escape for itself: the key that left it was meant for the menu
   }
   /** True when the browser draws 3D on the processor instead of a graphics card. */
   get software() { return /swiftshader|llvmpipe|basic render|software/i.test(this.gpu); }
   gpuName() { const m = this.gpu.match(/ANGLE \([^,]*,\s*([^,]*?)(\s*\(0x|\s*Direct3D|,)/); return (m ? m[1] : this.gpu) || 'unknown'; }
-  pickQuality() { const o = C.save.opt.quality, g = this.gpu; if (o === 'custom') return C.save.opt.base || 'high'; if (o !== 'auto') return o; if (this.software) return 'light'; if (this.touchOnly()) return 'low'; if (/RTX\s?(50[5-9]0|40[6-9]0|3080|3090)|RX\s?(9070|7[89]00|69)|M[2-9]\s?(Max|Ultra)/i.test(g)) return 'ultra'; return 'high'; }
+  pickQuality() { const o = C.save.opt.quality, g = this.gpu; if (o === 'custom') return C.save.opt.base || 'high'; if (o !== 'auto') return o; if (this.software) return 'light'; if (Phone.phone.on) return C.save.opt.phone || Phone.guess(g); if (this.touchOnly()) return 'low'; if (/RTX\s?(50[5-9]0|40[6-9]0|3080|3090)|RX\s?(9070|7[89]00|69)|M[2-9]\s?(Max|Ultra)/i.test(g)) return 'ultra'; return 'high'; }
   /** The chosen quality, with the player's own changes on top. */
-  preset(n) { const o = C.save.opt, q = { ...QUALITY[n], ...(o.quality === 'custom' ? o.gfx : null) }; if (q.bloom || q.msaa) q.direct = false; return q; }
+  preset(n) { const o = C.save.opt, q = { ...QUALITY[n], ...(Phone.phone.on ? Phone.SMALL[n] : null), ...(o.quality === 'custom' ? o.gfx : null) }; if (q.bloom || q.msaa) q.direct = false; return q; }
   touchOnly() { return matchMedia('(pointer: coarse)').matches && innerWidth < 1100; }
   applyQuality(first) {
     const n = this.pickQuality(); this.qName = n; const q = this.preset(n), old = this.full; this.q = this.full = q; this.scale = 1;
@@ -86,12 +87,12 @@ class Game {
       uvec3 bits = floatBitsToUint(texel.rgb) & 0x7f800000u; if (any(equal(bits, uvec3(0x7f800000u)))) texel = vec4(0.); texel = vec4(clamp(texel.rgb, 0., 60.), 1.);`);
     fix(out.material, /gl_FragColor = texture2D\([^;]+;/, '$& gl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.), 60.);'); this.final = new ShaderPass(FinalShader); c.addPass(this.final); this.resize();
   }
-  resize() { const W = innerWidth, H = innerHeight, o = C.save.opt.res, dpr = devicePixelRatio || 1, p = o === 'auto' ? Math.min(dpr, this.q.px) * this.scale : dpr * o; this.renderer.setPixelRatio(p); this.renderer.setSize(W, H, false); this.composer.setPixelRatio(p); this.composer.setSize(W, H); this.cam.aspect = W / H; this.cam.updateProjectionMatrix(); this.cam.userData.pxh = H * p; this.final.uniforms.asp.value = W / H; }
+  resize() { Phone.layout(); const W = innerWidth, H = innerHeight, o = C.save.opt.res, dpr = devicePixelRatio || 1, p = o === 'auto' ? Math.min(dpr, this.q.px) * this.scale : dpr * o; this.renderer.setPixelRatio(p); this.renderer.setSize(W, H, false); this.composer.setPixelRatio(p); this.composer.setSize(W, H); this.cam.aspect = W / H; this.cam.updateProjectionMatrix(); this.cam.userData.pxh = H * p; this.final.uniforms.asp.value = W / H; }
 
   async boot() {
     try { await Promise.race([Promise.all(['78px "Dela Gothic One"', '600 20px "Barlow Semi Condensed"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]); } catch { /* fallback fonts */ }
     this.q = this.preset(this.pickQuality()); this.mats = makeMaterials(this.q.lite); this.scenery = new Scenery(this.scene, this.mats, this.q.detail, this.q.lite); this.fx = new FX(this.scene, this.q); this.fx.alwaysBlob = !this.q.shadow; this.applyQuality(true);
-    this.attractS = M.Z1 + 30; await this.prepare(M.Z1 - 100, M.Z1 + 1100); this.ui.title(); this.net.invited(); addEventListener('hashchange', () => this.net.invited()); this.frame0 = performance.now(); if (!window.__manual) requestAnimationFrame(t => this.frame(t)); $('#load').classList.add('off'); this.booted = true;
+    this.attractS = M.Z1 + 30; await this.prepare(M.Z1 - 100, M.Z1 + 1100); this.ui.title(); this.net.invited(); addEventListener('hashchange', () => this.net.invited()); this.frame0 = performance.now(); if (!window.__manual) requestAnimationFrame(t => this.frame(t)); $('#load').classList.add('off'); this.booted = true; if (Phone.phone.on) this.plug = new Phone.Ready(this, In, C);
   }
   /** Switch between the mountain and an item race track. The mountain's scenery is kept, a track's is thrown away. */
   onCourse(t) {
@@ -171,7 +172,7 @@ class Game {
   endMode(place, score) { this.st.place = place; this.finish(false, { place, score }); }
 
   async start(ev) {
-    this.audio.start(); this.state = 'load'; this.ev = ev; this.ui.show('', ''); $('#hud').hidden = true; this.clear(); this.queue = []; this.onCourse(placeOf(ev)); await this.prepare(ev.from - 150, Math.min(ev.to + 420, M.LENGTH + 200));
+    this.audio.start(); this.state = 'load'; this.ev = ev; this.ui.show('', ''); $('#hud').hidden = true; this.clear(); this.queue = []; if (this.lower) { this.lower = false; this.applyQuality(); } this.onCourse(placeOf(ev)); await this.prepare(ev.from - 150, Math.min(ev.to + 420, M.LENGTH + 200));
     const me = ev.brown ? this.brown.def(this.brown.mine) : this.rider(), run = this.run = ev.run ? Run.load() : null, pl = this.add(me, run ? run.stats(me.stats) : ev.brown ? EVEN : ev.short || ev.items ? me.stats : C.riderStats(me), ev.from, 0, null); this.me = pl; this.auto = new Bot(pl.sim, { skill: .8, style: ev.type === 'trick' ? .85 : .3, seed: 5, aggro: 0 }); pl.sim.fresh = !!this.demo; pl.sim.steers = pl.sim.finale = true; pl.sim.help = this.demo ? 1 : C.save.opt.help;
     const others = C.RIDERS.filter(r => r !== me), rnd = rng(Date.now() & 0xffff), seats = ev.net && !ev.brown && this.seat(ev, pl);
     if (ev.type === 'race' && !seats && !ev.brown) others.forEach((d, i) => { const k = ev.skill, st = {}; for (const q in d.stats) st[q] = clamp(d.stats[q] - 1.5 + k * 3, 1, 10); const r = this.add(d, st, ev.from, [-7.5, -5, -2.5, 2.5, 5][i], { skill: k * .7 + .25 + rnd() * .15, style: .25 + rnd() * .6, seed: rnd() * 1e6 | 0, aggro: .15 + k * .5 }); r.sim.clear = s => { const d = this.me.sim.s - s; return this.finished || d > 60 || d < -180; }; r.pace = .85 + k * .245 - Math.min(3, C.save.fails[ev.id] || 0) * .018 + (rnd() - .5) * .04; });
@@ -457,7 +458,7 @@ class Game {
   }
 
   frame(now) {
-    requestAnimationFrame(t => this.frame(t)); const dt = Math.min(.1, (now - this.frame0) / 1000); this.frame0 = now; this.perf(dt); this.tick(dt); this.draw(); this.ui.fps(this.avg, this.scale);
+    requestAnimationFrame(t => this.frame(t)); const dt = Math.min(.1, (now - this.frame0) / 1000); this.frame0 = now; this.perf(dt); this.plug?.tick(dt); this.tick(dt); this.draw(); this.ui.fps(this.avg, this.scale);
   }
   /** Hold about 60 frames a second: first by drawing fewer pixels, then (on Auto) by dropping effects. */
   perf(dt) {
@@ -468,12 +469,14 @@ class Game {
       this.calm = 0; const helped = !this.was || ms < this.was * .95; this.was = ms;
       if (this.scale > q.min && (helped || (this.stuck = (this.stuck || 0) + 1) < 3)) { this.scale = Math.max(q.min, this.scale * clamp(Math.sqrt(goal * .99 / ms), .65, .92)); this.resize(); }
       else if (C.save.opt.quality === 'auto' && this.shed < 3) { this.shed++; this.was = 0; this.stuck = 0; if (this.shed === 1) this.q = { ...q, direct: true }; if (this.shed === 2) { this.env.sun.castShadow = false; this.fx.alwaysBlob = true; } if (this.shed === 3) this.q = { ...this.q, view: Math.min(q.view, 480) }; }
+      else if (Phone.phone.on && C.save.opt.quality === 'auto' && this.qName !== 'light') { C.save.opt.phone = this.qName === 'low' ? 'light' : 'low'; C.store(); this.lower = true; } // too much for this phone: the next race is drawn more simply
     } else { this.was = 0; if (this.calm > 9 && ms < goal * 1.032 && this.scale < 1 && (this.raised = this.raised || 0) < 4) { this.raised++; this.calm = 0; this.scale = Math.min(1, this.scale * 1.15); this.resize(); } }
   }
   tick(dt) {
     In.pollMenu(); if (this.ui.screen === 'how') this.ui.check(); if (this.ui.screen === 'options') this.ui.optFps(); this.time += dt; uniforms.time.value = this.time; if (this.queue.length) this.scenery.build(this.queue.shift());
     this.net.update(); if (this.ui.screen === 'lobby') this.ui.lobbyLive(); if (this.net.crew.s) this.ui.brLive();
-    if (this.ev?.net && this.state === 'play' && !this.hold && this.countT <= 0 && !this.finished) { const t = (performance.now() - this.goReal) / 1000; if (t - this.st.time > .3) this.st.time = t; } // a race with friends runs on real time, also for a slow computer if (this.tableChanged && this.ui.screen === 'results' && this.ev?.net) { this.tableChanged = false; this.standings(this.result); this.ui.results(this.result); }
+    if (this.ev?.net && this.state === 'play' && !this.hold && this.countT <= 0 && !this.finished) { const t = (performance.now() - this.goReal) / 1000; if (t - this.st.time > .3) this.st.time = t; } // a race with friends runs on real time, also for a slow computer
+    if (this.tableChanged && this.ui.screen === 'results' && this.ev?.net) { this.tableChanged = false; this.standings(this.result); this.ui.results(this.result); }
     if (this.state === 'load') return; let f;
     if (this.showing) f = this.showcase(dt);
     else {
@@ -515,4 +518,4 @@ class Game {
 }
 const gg = {};
 const game = new Game(); window.game = game;
-game.boot().catch(e => { console.error(e); $('#loadmsg').textContent = 'This browser could not start the 3D view. Try a current Chrome, Edge or Firefox with hardware acceleration on.'; });
+Phone.start().then(() => game.boot()).catch(e => { console.error(e); $('#loadmsg').textContent = 'This browser could not start the 3D view. Try a current Chrome, Edge or Firefox with hardware acceleration on.'; });

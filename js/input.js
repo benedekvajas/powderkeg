@@ -88,9 +88,10 @@ export function read(I) {
   if (grabs) { nose = grabs & 5 ? 1 : -1; grind = grabs & 1 ? 1 : grabs & 2 ? 2 : grabs & 4 ? 3 : 4; }
   const g = pad();
   if (g) {
-    notePad(g); const b = i => g.buttons[i] && (g.buttons[i].pressed || g.buttons[i].value > .3), p = a => b(pads[a]);
+    notePad(g); const b = i => g.buttons[i] && (g.buttons[i].pressed || g.buttons[i].value > .3), p = a => b(pads[a]), cross = i => b(i) && !Object.values(pads).includes(i); // the arrow buttons steer too, unless one of them was given something else to do
+   
     // A held key beats the stick instead of being added to it: a worn stick that rests off centre would bend or cancel the turn
-    steer ||= dz(g.axes[0] || 0) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0); pitch ||= (-dz(g.axes[1] || 0) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)) * tune.flip;
+    steer ||= dz(g.axes[0] || 0) + (cross(15) ? 1 : 0) - (cross(14) ? 1 : 0); pitch ||= (-dz(g.axes[1] || 0) + (cross(12) ? 1 : 0) - (cross(13) ? 1 : 0)) * tune.flip;
     jump ||= p('jump'); boost ||= p('boost'); drift ||= p('drift'); shove ||= p('shove'); fire ||= p('fire'); reset ||= p('reset');
     const r = rightStick(g); if (r && !grabs) { grabs = r; nose = Math.abs(rs.y) > .3 ? (rs.y < 0 ? 1 : -1) : rs.x > 0 ? 1 : -1; grind = Math.abs(rs.x) > Math.abs(rs.y) ? (rs.x < 0 ? 3 : 4) : rs.y < 0 ? 1 : 2; }
   }

@@ -18,7 +18,7 @@ const setup = () => In.setup(O());
 
 export const PAGES = {
   display: ['Display', () => [
-    { k: 'full', t: 'Full screen', d: 'Fills the whole screen. Press Escape to leave it.', get: () => document.fullscreenElement ? 'On' : 'Off', step: (_, g) => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); p?.catch?.(() => {}); setTimeout(() => g.ui.screen === 'options' && g.ui.options(), 300); } },
+    ...document.fullscreenEnabled === false || document.documentElement.requestFullscreen === undefined ? [] : [{ k: 'full', t: 'Full screen', d: 'Fills the whole screen. Press Escape to leave it.', get: () => document.fullscreenElement ? 'On' : 'Off', step: (_, g) => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); p?.catch?.(() => {}); setTimeout(() => g.ui.screen === 'options' && g.ui.options(), 300); } }],
     pick('res', 'Resolution', 'Automatic draws fewer pixels when the picture would stutter. A fixed number stays as it is.', [['auto', 'Automatic'], [.5, '50%'], [.6, '60%'], [.7, '70%'], [.8, '80%'], [.9, '90%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']], g => { g.scale = 1; g.resize(); }),
     pick('target', 'Aim for', 'How smooth automatic resolution tries to keep the game. Pick what your screen can show.', [[60, '60 fps'], [90, '90 fps'], [120, '120 fps'], [144, '144 fps'], [30, '30 fps']]),
     pick('fps', 'Frame rate counter', 'Shows frames per second in the corner.', [[0, 'Off'], [1, 'On']]),

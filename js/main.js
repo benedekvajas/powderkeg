@@ -22,6 +22,7 @@ import { makeMode, ended, packInput, unpackInput } from './modes.js';
 import { ModeView } from './modeView.js';
 import { Items, itemOf } from './items.js';
 import { ItemView } from './itemView.js';
+import { BrownView } from './brownView.js';
 import { trackOf, itemRace } from './tracks.js';
 import { BrownRun, EVEN } from './brownGame.js';
 import { KIT } from './brown.js';
@@ -177,7 +178,7 @@ class Game {
     if (run) { const G = pl.sim.gear = run.rules(); pl.kit = [...run.d.kit]; pl.lv = run.d.lv; pl.reflex = run.d.reflex; if (G.fill) pl.sim.fillRate = 1 + G.fill; if (ev.boss) { const b = this.racers.find(r => r.def.id === boss().id); b.boss = true; b.pace += .035; b.slot = 0; this.racers.filter(r => r.bot && r !== b).sort((x, y) => y.pace - x.pace).forEach((r, i) => { r.slot = i + 1; }); } }
     if (ev.short) { for (const r of this.racers) if (r !== pl) r.kit = [RIVAL[r.def.id]]; if (!run) { pl.kit = [...C.save.kit]; pl.reflex = 'shell'; } this.powers = new Powers(this.racers, pl); this.powers.loud = !!pl.sim.gear.loud; if (this.powers.loud) this.powers.meCd = 3; this.powerView = new PowerView(this.scene, this.q.lite); }
     if (ev.items) { this.items = new Items(this.racers, pl); if (seats) this.net.ready(seats, this.items); this.itemView = new ItemView(this.scene, this.q.lite, this.items); pl.sim.power = 1.03; }
-    if (ev.brown) { this.items = this.brown.cast(ev, pl); this.itemView = new ItemView(this.scene, this.q.lite, this.items); }
+    if (ev.brown) { this.items = this.brown.cast(ev, pl); this.itemView = new BrownView(this.scene, this.q.lite, this.items); }
     this.rivals = this.racers.length > 1 ? new Rivals(this, this.racers, pl, ev.type === 'race' && !ev.brown) : null; { const P = this.powers || this.items; if (P && !ev.brown) P.onHit = (r, by) => this.rivals.hit(r, by); }
     if (ev.id === 't-air') pl.sim.meter = .999; if (ev.type === 'slide') this.slide = new Avalanche(this.scene);
     this.cast(ev, pl, others, rnd);

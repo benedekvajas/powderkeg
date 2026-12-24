@@ -6,6 +6,7 @@ import * as In from './input.js';
 import { Match, Brown, KIT, KINDS, COST } from './brown.js';
 import { RUNS } from './tracks.js';
 import { clamp } from './util.js';
+import { goggles } from './brownView.js';
 
 /** Everybody rides with the same numbers, so only riding and picking decide. */
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
@@ -17,7 +18,7 @@ export const raceOf = i => { const t = RUNS[i]; return { id: 'brown', brown: tru
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 export class BrownRun {
-  constructor(g) { this.g = g; this.m = null; this.mine = 0; this.seats = []; }
+  constructor(g) { goggles(); this.g = g; this.m = null; this.mine = 0; this.seats = []; }
   get save() { return C.save.brown ||= { level: 'normal', played: 0, won: 0, best: 0 }; }
   /** A match alone: five computer riders, each a little better or worse than the chosen level. */
   begin() {
@@ -54,7 +55,7 @@ export class BrownRun {
   // ---- in the race, drawn and heard ----
   look(S, dt) {
     const g = this.g, set = (id, k) => { const o = clamp(k).toFixed(2); if (this[id + 'O'] !== o) { this[id + 'O'] = o; document.querySelector('#' + id).style.opacity = o; } };
-    if (S.smear > 0 && this.stain !== S.stain) document.querySelector('#smear').className = this.stain = S.stain || ''; set('smear', S.smear > 0 ? S.smear / .9 : 0); set('inloo', S.loo > 0 ? S.loo / .2 : 0); g.steam(S, dt); g.ui.brownHud(this, S);
+    if (S.smear > 0 && this.stain !== S.stain) document.querySelector('#smear').className = this.stain = S.stain || ''; set('smear', S.smear > 0 ? S.smear / .9 : 0); set('inloo', S.loo > 0 ? S.loo / .2 : 0); const hud = document.querySelector('#hud'); if (hud.classList.contains('boxed') !== S.loo > 0) hud.classList.toggle('boxed', S.loo > 0); g.steam(S, dt); g.ui.brownHud(this, S);
   }
   tips(S) {
     const g = this.g, U = g.ui, me = g.me, ground = S.mode === 'ground', air = S.mode === 'air' && S.airT > .1 && S.ttl > .8, near = L => L.some(k => k.s > S.s && k.s < S.s + 60 && Math.abs((k.p ?? k.p0) - S.p) < 14), k0 = me.kit[0], can = i => this.rules.state(me, i) === 'ready', K = C.save.seen;
@@ -66,20 +67,25 @@ export class BrownRun {
   fx(r, e, me, near, pan) {
     const g = this.g, S = r.sim, A = g.audio, U = g.ui, fx = g.fx, K = C.save.seen, mine = r === g.me, up = h => v.copy(S.pos).setY(S.pos.y + h);
     const spray = (c, n, k = 11, y = 2, size = .35) => { for (let i = 0; i < n; i++) fx.snow.add(S.pos.x, S.pos.y + .8, S.pos.z, S.vel.x + (Math.random() - .5) * k, y + Math.random() * 6, S.vel.z + (Math.random() - .5) * k, size, .9, c.r, c.g, c.b, .9, 9, 1.2); };
+    const later = (ms, f) => setTimeout(() => { if (g.state === 'play' && g.items === this.rules) f(); }, ms), sound = (k, vol = near) => A.fx(k, vol, pan), view = g.itemView, close = mine || e.me ? 1 : near;
     if (e.type === 'useItem') {
-      A.fx({ ball: 'hock', lax: 'gulp', stew: 'eat', salami: 'swing', plunger: 'throw', loo: 'whistle' }[e.id], near, pan); if (e.id === 'lax') setTimeout(() => A.fx('gurgle', near, pan), 420); if (e.id === 'stew') setTimeout(() => A.fx(e.lv > 1 ? 'fartbig' : 'fartlong', near, pan), 260);
-      if (me) { g.shake = Math.max(g.shake, .25); In.rumble(.5, .4, 160); const k = e.slot ? 'br-two' : 'br-use'; if (!K[k]) { K[k] = 1; C.store(); U.untip(k); } if (e.id === 'stew') g.kick = 1; U.slotUsed(e.slot); }
+      sound({ ball: 'hock', lax: 'gulp', stew: e.lv > 1 ? 'fartbig' : 'fartlong', salami: 'swingbig', plunger: 'throw', loo: 'whistle' }[e.id]); if (e.id === 'lax') later(330, () => sound('gurgle')); if (e.id === 'stew') later(e.lv > 1 ? 3300 : 2000, () => sound('burp', near * .8));
+      if (me) { g.shake = Math.max(g.shake, .25); In.rumble(.5, .4, 160); const k = e.slot ? 'br-two' : 'br-use'; if (!K[k]) { K[k] = 1; C.store(); U.untip(k); } if (e.id === 'stew') { g.kick = 1; In.rumble(.9, .3, e.lv > 1 ? 2400 : 1500); } U.slotUsed(e.slot); }
     }
-    if (e.type === 'squirt' && near && Math.random() < .45) A.fx(['wet0', 'wet1', 'wet2'][Math.random() * 3 | 0], near * .8, pan);
-    if (e.type === 'slap') { if (e.n) { A.fx('smack', near, pan); if (near) { fx.burst(up(1), 26, 11, { r: 4, g: 3, b: 1 }, .3, .4); spray({ r: .9, g: .75, b: .4 }, 14, 9, 3, .16); } } if (me && !e.n) U.call('Nobody in reach', 'The salami only hits riders right beside you'); }
+    if (e.type === 'squirt' && near && Math.random() < .5) { sound('wet', near * .85); if (me) In.rumble(.35, .1, 70); }
+    if (e.type === 'slap') { if (e.n) { sound('smack'); if (near) { fx.burst(up(1), 26, 11, { r: 4, g: 3, b: 1 }, .3, .4); spray({ r: .9, g: .75, b: .4 }, 14, 9, 3, .16); } } if (me && !e.n) U.call('Nobody in reach', 'The salami only hits riders right beside you'); }
     if (e.type === 'hurt') {
-      A.fx({ ball: 'splatwet', lax: 'squelch2', stew: 'cough', loo: 'slam', plunger: 'suck', salami: 'smack' }[e.kind], mine || e.me ? 1 : near, pan);
-      if (e.how === 'brown' || e.how === 'spill') spray(BROWN, mine ? 46 : 26); else if (e.how === 'cloud') { spray(GAS, 18, 6); setTimeout(() => { if (g.state === 'play') { A.fx('puke', mine ? .9 : near * .8, pan); for (let i = 0; i < 26; i++) fx.snow.add(S.pos.x + S.f.x * .4, S.pos.y + 1.35, S.pos.z + S.f.z * .4, S.vel.x + S.f.x * 6 + (Math.random() - .5) * 2.5, 1 + Math.random() * 2, S.vel.z + S.f.z * 6 + (Math.random() - .5) * 2.5, .22, .8, SICK.r, SICK.g, SICK.b, .95, 11, .8); } }, 500); } else fx.puff(up(1), mine ? 46 : 24, 8, .7, S.vel, 5);
-      if (mine) { g.shake = e.how === 'cloud' ? .3 : 1; In.rumble(.9, .7, 260); U.call(KIT[e.kind].hit, e.how === 'spill' ? `${e.by} dropped the Portaloo that leaked here` : e.kind === 'loo' ? `Dropped by ${e.by}. You can still steer` : `${e.by}'s ${KIT[e.kind].name}`, '#ffb09f'); }
-      else if (e.me) { A.fx('clean', .7); A.fx('eww', .8); U.call(`You hit ${r.def.name}`, `${KIT[e.kind].name}. The hit gave you some Fuse back`, 'var(--mint)'); In.rumble(.2, .5, 90); }
+      A.fx({ ball: 'splatwet', lax: 'squelch2', stew: 'cough', loo: 'slam', plunger: 'suck', salami: 'smack' }[e.kind], close, pan); if (e.kind !== 'stew' && e.kind !== 'loo' && Math.random() < .75) later(90, () => A.fx('yelp', close * .8, pan));
+      if (e.how === 'ball') { spray({ r: .95, g: .98, b: .86 }, mine ? 40 : 24, 10); spray({ r: .62, g: .82, b: .2 }, 16, 8, 3, .2); }
+      if (e.how === 'brown' || e.how === 'spill') { spray(BROWN, mine ? 46 : 26); spray({ r: 1, g: .82, b: .2 }, 8, 8, 3, .13); }
+      if (e.how === 'cloud') { spray(GAS, 18, 6); later(500, () => { A.fx('puke', mine ? 1 : close * .8, pan); for (let j = 0; j < 9; j++) later(120 + j * 45, () => { for (let i = 0; i < 6; i++) { const c = Math.random() < .2 ? { r: .95, g: .45, b: .1 } : SICK; fx.snow.add(S.pos.x + S.f.x * .4, S.pos.y + 1.3, S.pos.z + S.f.z * .4, S.vel.x + S.f.x * 6 + (Math.random() - .5) * 2.5, 1 + Math.random() * 2, S.vel.z + S.f.z * 6 + (Math.random() - .5) * 2.5, .16 + Math.random() * .14, .9, c.r, c.g, c.b, .96, 13, .8); } }); }); }
+      if (e.how === 'loo') { fx.puff(up(.4), mine ? 60 : 34, 11, .9, S.vel, 5); later(420, () => { if (S.loo > 0) A.fx('muffle', mine ? 1 : close * .9, pan); }); }
+      if (e.how === 'salami') { fx.puff(up(1), mine ? 40 : 24, 8, .7, S.vel, 5); r.sliceT = 5; view?.bit('slice', up(1.2), S.vel, 7); if (mine) { S.smear = 1.4; S.stain = 'slice'; } } if (e.how === 'plunger') { fx.puff(up(1), 20, 5, .5, S.vel, 4); later(260, () => A.fx('creak', close * .8, pan)); }
+      if (mine) { g.shake = e.how === 'cloud' ? .3 : 1; In.rumble(.9, .7, 260); U.call(e.how === 'spill' ? 'You rode through the spill' : KIT[e.kind].hit, e.how === 'spill' ? `${e.by} dropped the Portaloo that leaked here` : e.kind === 'loo' ? `Dropped by ${e.by}. Look through the moon, you can still steer` : `${e.by}'s ${KIT[e.kind].name}`, '#ffb09f'); }
+      else if (e.me) { later(160, () => A.fx(Math.random() < .55 ? 'eww' : 'haha', .85)); U.call(`You hit ${r.def.name}`, `${KIT[e.kind].name}. The hit gave you some Fuse back`, 'var(--mint)'); In.rumble(.2, .5, 90); }
     }
-    if (e.type === 'tip') { A.fx('spill', mine ? 1 : near, pan); spray({ r: .16, g: .3, b: .5 }, mine ? 40 : 30, 12); spray(BROWN, 16, 9); }
-    if (e.type === 'unstick') A.fx('pop2', near, pan); if (e.type === 'crumble') { fx.puff(v.set(e.x, e.y + 1, e.z), 40, 9, .9, S.vel, 7); fx.burst(v, 30, 10, { r: .5, g: 1.4, b: 3 }, .4, .7); A.fx('slam', near, pan); }
+    if (e.type === 'tip') { sound('spill', mine ? 1 : near); spray({ r: .16, g: .3, b: .5 }, mine ? 40 : 30, 12); spray(BROWN, 20, 9); view?.bit('roll', up(1), S.vel, 2, 1, 4); r.paperT = 6; }
+    if (e.type === 'unstick') { sound('pop2'); if (e.to) e.to.stuckT = 4; } if (e.type === 'crumble') { fx.puff(v.set(e.x, e.y + 1, e.z), 40, 9, .9, S.vel, 7); fx.burst(v, 30, 10, { r: .5, g: 1.4, b: 3 }, .4, .7); sound('slam'); view?.bit('roll', v, S.vel, 2, 1, 4); }
     if (!me) return;
     if (e.type === 'jostled') { g.shake = .4; U.call('Shoved', '', '#ffb09f'); } if (e.type === 'threat') { A.fx('warn'); K['br-out'] = 1; } if (e.type === 'dodged') { U.call('Dodged', '', 'var(--mint)'); A.fx('clean', .6); }
     if (e.type === 'dry') { A.fx('low'); if (e.st === 'poor') { U.deny(); U.call('Not enough Fuse', 'An ability takes a third of it. Do a trick'); } if (e.st === 'alone') U.call('No one ahead of you', `${KIT[e.id].name} needs a rider in front`); if (e.st === 'empty') U.call('No second ability yet', 'You pick it after this race'); }

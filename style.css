@@ -264,7 +264,8 @@ svg.ps { width: 1.75em !important; height: 1.75em !important; min-height: 0 !imp
 @media (max-width: 1100px) { .brhow, .brdeal, .brscore, .brdraft { grid-template-columns: minmax(0, 1fr); gap: 20px; } .brkit, .brcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .brmaps { grid-template-columns: minmax(0, 1fr); } .brown #slots { flex-direction: column; } .slot { min-width: 0; zoom: .8; } .brcards button { min-height: 0; } }
 @media (max-height: 800px) { .brhow { zoom: .82; } .brkit { zoom: .84; } .br { gap: 12px; padding-top: 18px; padding-bottom: 18px; } .brdeal, .brscore, .brdraft { zoom: .85; } .brown #slots { zoom: .88; } }
 
-#smear.spit { background: radial-gradient(30vw 26vh at 34% 30%, #f4f8e2 48%, #dfe9b0 54%, transparent 57%), radial-gradient(22vw 30vh at 70% 42%, #eef4d2 50%, #cfdc93 56%, transparent 59%), radial-gradient(16vw 15vh at 52% 72%, #f7faea 50%, #dbe5a8 56%, transparent 59%), radial-gradient(3vw 42vh at 40% 58%, #dfe9b0cc 50%, transparent 56%), radial-gradient(2.200vw 48vh at 73% 66%, #cfdc93cc 50%, transparent 56%), radial-gradient(7vw 8vh at 18% 62%, #eef4d2 50%, transparent 56%), radial-gradient(8vw 9vh at 86% 24%, #f4f8e2 50%, transparent 56%); }
 .brmine .key { color: var(--ink); } .br .row { position: sticky; bottom: 0; z-index: 2; } .brown #combo { text-align: center; }
 @media (max-height: 860px) { .lab .menu button { font-size: clamp(14px, 2.300vh, 26px); padding: 3px 26px 4px 14px; min-height: 0; } .lab .menu button small { font-size: clamp(12px, 1.900vh, 17px); } .lab h2 { font-size: 7vh; } }
 @media (min-height: 960px) and (min-width: 1700px) { .brscore { zoom: 1.28; } .brdeal { zoom: 1.12; } .brdraft { zoom: 1.08; } .brmain { zoom: 1.12; } }
+#hud.boxed #call { top: 14.5%; font-size: clamp(20px, 2.7vw, 42px); }
+.brown #call { text-shadow: 0 0 3px #14102a, 0 0 10px #14102a, 0 2px 14px #14102acc; }

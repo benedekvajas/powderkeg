@@ -155,7 +155,7 @@ export class Brown extends Items {
     for (const h of this.lines) {
       const A = h.r.sim, B = h.to.sim, q = h.q; h.t += dt; if (h.t < h.T) continue;
       if (!h.on) { h.on = true; if (h.to.net ? h.miss : B.mode === 'air' && B.airT < 1.2) { B.emit('dodged'); h.dead = true; continue; } if (!h.to.net && this.stick(h.to, h.r)) h.drag = true; A.push = { t: q.t, a: q.a, cap: q.cap }; }
-      if (h.drag && B.mode === 'ground') B.vel.multiplyScalar(1 - q.drag * dt); if (h.t > h.T + q.t || A.s > B.s - 2 || A.mode === 'crash' || h.to.done || B.oob > 0) { h.dead = true; A.push.t = Math.min(A.push.t, .5); A.emit('unstick', { x: B.pos.x, y: B.pos.y, z: B.pos.z }); }
+      if (h.drag && B.mode === 'ground') B.vel.multiplyScalar(1 - q.drag * dt); if (h.t > h.T + q.t || A.s > B.s - 2 || A.mode === 'crash' || h.to.done || B.oob > 0) { h.dead = true; A.push.t = Math.min(A.push.t, .5); A.emit('unstick', { to: h.drag ? h.to : null }); }
     }
     this.lines = this.lines.filter(h => !h.dead);
   }

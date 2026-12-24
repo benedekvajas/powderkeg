@@ -1,6 +1,8 @@
 # Powderkeg
 
-A snowboarding game that runs in the browser. One huge mountain, tricks that light the Fuse, races against five rivals, and an item race for up to six friends.
+A snowboarding game that runs in the browser. One huge mountain and a neon city at night, tricks that light the Fuse, races against five rivals, five game modes, and an item race for up to six friends.
+
+The city is built by the C++ program in `js/cityCode.js` (compiled to WebAssembly) when you first go there.
 
 Works best in a current Chrome, Edge or Firefox with a graphics card. Keyboard, or a PlayStation or Xbox controller.
 

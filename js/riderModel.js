@@ -176,7 +176,7 @@ export class RiderModel {
     if (S.mode === 'crash') { P = POSE.crash; k = 12; }
     else if (S.mode === 'rail') P = S.railStyle === 'Nosepress' ? POSE.nose : S.railStyle === 'Tailpress' ? POSE.tail : POSE.rail;
     else if (air) { P = S.grabNow ? GRAB[GRABMAP[S.grabNow] || 'd'] : Math.abs(S.wFlip) > 2.5 ? POSE.flip : POSE.air; k = S.grabNow ? 13 : 8; if (S.super) { sup = S.super.i; u = clamp(S.super.t / 1.15); } }
-    else { if (S.press) P = S.press > 0 ? POSE.nose : POSE.tail; else if (S.charge > .02 || S.input.jump) P = POSE.charge; else if (S.input.pitch < -.3) P = POSE.brake; else if (S.input.pitch > .3 || S.boosting) P = POSE.tuck; roll = -S.lean * .6; }
+    else { if (S.press) P = S.press > 0 ? POSE.nose : POSE.tail; else if (S.charge > .02 || S.input.jump) P = POSE.charge; else if ((S.drift || 0) * Math.abs(S.lean) > .3) P = POSE.ride; else if (S.input.pitch < -.3) P = POSE.brake; else if (S.input.pitch > .3 || S.boosting) P = POSE.tuck; roll = -S.lean * (.6 + .25 * (S.drift || 0)); }
     if (S.shoveT > 0) { P = POSE.shove; k = 22; }
     if (opt.pose) { P = POSE[opt.pose]; k = 6; roll = 0; }
     if (sup < 0 && S.mode === 'rail' && S.super) { sup = S.super.i; u = clamp(S.super.t / 1.15); }
@@ -187,7 +187,7 @@ export class RiderModel {
     const face = S.switch && !opt.pose ? 1 : 0; this.sw = damp(this.sw ?? face, face && !(S.grabNow || sup >= 0) ? 1 : 0, 9, dt); const sw = this.sw, mz = 1 - 2 * sw;
     pel.copy(C.pel); pel.z *= mz; up.copy(C.up); up.z *= mz; up.normalize(); hf.copy(C.hf).lerp(a.set(C.hb.x, C.hb.y, -C.hb.z), sw); hb.copy(C.hb).lerp(a.set(C.hf.x, C.hf.y, -C.hf.z), sw); pel.y -= land; hf.y -= land * .5; hb.y -= land * .5;
     if (S.mode === 'crash') { for (const [v, o] of [[hf, 0], [hb, 2]]) { v.x += Math.sin(t * 13 + o) * .3; v.y += Math.cos(t * 11 + o) * .3; } }
-    else if (!S.grabNow && sup < 0) { hf.y += Math.sin(t * 2.1) * .015; hb.y += Math.sin(t * 2.1 + 1) * .02; pel.y += Math.sin(t * 2.1) * .006; if (S.mode === 'ground' && S.speed > 5 && !opt.pose) { const j = Math.min(1, S.speed / 40) * .012; pel.y += Math.sin(t * 41) * j; hf.x += Math.sin(t * 23) * j * 1.5; } if (S.mode === 'rail' || S.press) { const k = clamp(Math.abs(S.bal || 0) * 1.4), w = Math.sin(t * 11) * .1 * k; pel.y -= .05 * k; hf.y += (S.bal || 0) * .28 * (S.switch ? -1 : 1) + w; hb.y -= (S.bal || 0) * .28 * (S.switch ? -1 : 1) + w; } }
+    else if (!S.grabNow && sup < 0) { hf.y += Math.sin(t * 2.1) * .015; hb.y += Math.sin(t * 2.1 + 1) * .02; pel.y += Math.sin(t * 2.1) * .006; if (S.mode === 'ground' && !opt.pose) { const q = this.roll * (face ? -1 : 1), z = Math.abs(q); pel.y -= .17 * z; pel.x -= .05 * q; hf.y -= .12 * z; hb.y -= .12 * z; hf.x += .1 * q; hb.x += .1 * q; hf.z -= .14 * z; hb.z += .14 * z; up.x += q * .5; up.normalize(); } /* leaning in, the board tips further than the chest and the body sinks into the turn */ if (S.mode === 'ground' && S.speed > 5 && !opt.pose) { const j = Math.min(1, S.speed / 40) * .012; pel.y += Math.sin(t * 41) * j; hf.x += Math.sin(t * 23) * j * 1.5; } if (S.mode === 'rail' || S.press) { const k = clamp(Math.abs(S.bal || 0) * 1.4), w = Math.sin(t * 11) * .1 * k; pel.y -= .05 * k; hf.y += (S.bal || 0) * .28 * (S.switch ? -1 : 1) + w; hb.y -= (S.bal || 0) * .28 * (S.switch ? -1 : 1) + w; } }
 
     // Signature tricks move board and body apart, then bring them back
     const board = this.board; board.position.set(0, 0, 0); board.quaternion.identity(); this.body.position.set(0, 0, 0); this.body.quaternion.identity();

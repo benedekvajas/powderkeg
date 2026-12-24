@@ -39,7 +39,7 @@ const ribbonMat = (color, add) => new THREE.ShaderMaterial({ transparent: true, 
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
 export class FX {
   constructor(scene, q) {
-    this.scene = scene; this.snow = new Particles(scene, q.particles, false); this.spark = new Particles(scene, Math.round(q.particles * .6), true); this.r = Math.random; this.amb = new THREE.Color(1, 1, 1); this.riders = new Map();
+    this.scene = scene; this.snow = new Particles(scene, q.particles, false); this.spark = new Particles(scene, Math.round(q.particles * .6), true); this.r = Math.random; this.rich = clamp(q.particles / 3000, .35, 1); this.amb = new THREE.Color(1, 1, 1); this.riders = new Map();
     const n = q.flakes; const b = new Float32Array(n * 3), rnd = rng(4); for (let i = 0; i < n * 3; i++) b[i] = rnd() * 60;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(b, 3));
     this.flakeM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { o: { value: new THREE.Vector3() }, h: { value: 800 }, c: { value: new THREE.Color() }, k: { value: .8 } }, vertexShader: 'uniform vec3 o;uniform float h;varying float a;void main(){vec3 p=mod(position-o,60.)-30.;vec4 m=viewMatrix*vec4(p+cameraPosition,1.);gl_Position=projectionMatrix*m;float d=-m.z;gl_PointSize=clamp(.055*h/max(d,.5),1.,14.);a=smoothstep(1.,4.,d)*(1.-smoothstep(18.,30.,length(p)));}', fragmentShader: 'uniform vec3 c;uniform float k;varying float a;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(c,a*k*(1.-smoothstep(.2,1.,d)));}' });
@@ -71,11 +71,16 @@ export class FX {
   updateRider(id, S, model, dt, isPlayer) {
     const R = this.riders.get(id); if (!R) return; const v = S.vel, sp = S.speed, c = this.amb, r = this.r, g = S.mode === 'ground';
     if (g && !S.oob) {
-      t0.crossVectors(S.n, S.f).normalize(); const w = .1 + Math.abs(S.lean) * .06;
+      t0.crossVectors(S.n, S.f).normalize(); const w = .1 + Math.abs(S.lean) * .06 + (S.slide || 0) * .5;
       const far = R.last.distanceTo(S.pos) > .8; const P = [S.pos.x + S.n.x * .035, S.pos.y + .035, S.pos.z + S.n.z * .035, t0.x * w, t0.y * w, t0.z * w, .34 * (1 - M.iceAt(S.s) * .5)];
       if (R.gap) { R.track.push(...P.slice(0, 6), 0); R.track.push(...P); R.gap = false; R.last.copy(S.pos); } else if (far) { R.track.push(...P); R.last.copy(S.pos); } else R.track.move(...P);
-      const carve = Math.abs(S.lean) * clamp(sp / 22) + clamp((S.slip || 0) / 7) * .8 + (S.input.pitch < -.3 ? .7 : 0), n = (carve * 5.5 + clamp(sp / 45) * .9) * (isPlayer ? 1 : .35) * dt * 60, sd = Math.sign(S.lean) || 1;
-      for (let i = 0; i < n || (i < n + 1 && r() < n - i); i++) { const o = (r() - .5) * 1.5, k = carve * (2 + r() * 5); this.snow.add(S.pos.x - S.f.x * o - t0.x * sd * -.15, S.pos.y + .07, S.pos.z - S.f.z * o - t0.z * sd * -.15, v.x * .55 + t0.x * sd * k * .8 + (r() - .5) * 2, v.y * .5 + 1 + carve * (1 + r() * 3.4), v.z * .55 + t0.z * sd * k * .8 + (r() - .5) * 2, .16 + r() * .3 + carve * .14, .3 + r() * .6, c.r, c.g, c.b, .55, 9, 2.4); }
+      const share = (isPlayer ? 1 : .35) * dt * 60 * this.rich, sl = S.slide || 0, dp = S.deep || 0, some = x => Math.floor(x) + (r() < x % 1 ? 1 : 0);
+      const carve = (S.carve || 0) * .95 + sl * .9 * clamp(sp / 14) + (S.input.pitch < -.3 ? .7 * clamp(sp / 9) : 0) + dp * .55 * clamp(sp / 18), n = (carve * 11 + clamp(sp / 45) * 1.4) * share, sd = S.lean < 0 ? -1 : 1;
+      // A hard carve also throws clumps: small, quick, falling in an arc ahead of the soft cloud
+      const hard = clamp((carve - .45) / .8); for (let i = some(hard * 7 * share); i > 0; i--) { const o = (r() - .6) * 1.4, th = 4 + r() * 7; this.snow.add(S.pos.x + S.f.x * o + t0.x * sd * .2, S.pos.y + .05, S.pos.z + S.f.z * o + t0.z * sd * .2, v.x * .7 + t0.x * sd * th * hard, v.y * .6 + 2 + r() * 4 * hard, v.z * .7 + t0.z * sd * th * hard, .03 + r() * r() * .09, .45 + r() * .5, c.r, c.g, c.b, .95, 14, .2); }
+      // An edge that has broken loose pushes up a sheet of snow, which hangs in the air behind the rider
+      const loose = Math.max(sl * clamp((S.slip || 0) / 11), dp * .5) * clamp(sp / 12), out = v.dot(t0) >= 0 ? 1 : -1; for (let i = some(loose * 9 * share); i > 0; i--) { const k = r(), o = (r() - .5) * 1.7, e = out * (2 + 5 * r()) * loose; this.snow.add(S.pos.x + S.f.x * o + t0.x * out * .25, S.pos.y + .05, S.pos.z + S.f.z * o + t0.z * out * .25, v.x * .62 + t0.x * e, v.y * .55 + 1.5 + (2 + 5.5 * k) * loose, v.z * .62 + t0.z * e, .22 + r() * .42, .55 + r() * .75, c.r, c.g, c.b, .8, 7.5, 2.8); }
+      for (let i = some(n); i > 0; i--) { const o = (r() - .5) * 1.5, k = carve * (2 + r() * 5); this.snow.add(S.pos.x - S.f.x * o - t0.x * sd * -.15, S.pos.y + .07, S.pos.z - S.f.z * o - t0.z * sd * -.15, v.x * .55 + t0.x * sd * k * .8 + (r() - .5) * 2, v.y * .5 + 1 + carve * (1 + r() * 3.4), v.z * .55 + t0.z * sd * k * .8 + (r() - .5) * 2, .14 + r() * .3 + carve * .18, .35 + r() * (.5 + .5 * Math.min(1, carve)), c.r, c.g, c.b, .55 + .35 * Math.min(1, carve), 9, 2.4); }
     } else if (!R.gap) { R.gap = true; const q = R.track.pts[0]; if (q) R.track.push(...q.slice(0, 6), 0); }
     R.track.write(false, false);
     const hot = S.boosting || S.super || (S.mode === 'air' && S.od > 0) ? 1 : S.mode === 'air' && S.airT > .3 ? .13 : S.mode === 'rail' ? .5 : 0;
@@ -86,7 +91,7 @@ export class FX {
   }
   update(dt, cam, env, S, time, playing) {
     this.amb.copy(env.hemi.color).multiplyScalar(.34 * env.hemi.intensity / 1.4).add(t2Color.copy(env.sun.color).multiplyScalar(env.sun.intensity * .19)); const h = cam.userData.pxh || 800; const f = h / (2 * Math.tan(cam.fov * Math.PI / 360));
-    this.amb.lerp(WHITE, .42); // coloured evenings, but the spray still reads as snow
+    this.amb.lerp(WHITE, .42 + env.night * .26); // coloured evenings, but the spray still reads as snow
     this.snow.mat.uniforms.h.value = this.spark.mat.uniforms.h.value = this.flakeM.uniforms.h.value = f; this.flakeM.uniforms.c.value.copy(this.amb).multiplyScalar(1.15);
     this.snow.step(dt); this.spark.step(dt); this.off.x += 1.6 * dt; this.off.y -= 2.4 * dt; const o = this.flakeM.uniforms.o.value; o.set(cam.position.x - this.off.x, cam.position.y - this.off.y, cam.position.z);
     this.flakeM.uniforms.k.value = lerp(.55, .9, env.night);

@@ -16,6 +16,8 @@ export const BIG = (s, p, r = 2.4) => ({ t: 'isle', s, p, r, kind: 'big' });
 export const ROLL = (s, len, h = 1.7, wave = 36) => ({ t: 'roll', s, len, h, wave });
 export const GULLY = (s, len, amp = 6, wave = 150, h = 6) => ({ t: 'gully', s, len, amp, wave, h });
 
+/** A parked car, and a row of traffic barriers. */
+export const CAR = (s, p) => ({ t: 'car', s, p }), BAR = (s, p) => ({ t: 'barrier', s, p });
 /** Item race features: a boost pad, and a row of item boxes at the given sideways positions. */
 export const PAD = (s, p = 0, w = 4.4) => ({ t: 'pad', s, p, w });
 export const BOX = (s, ...ps) => ({ t: 'box', s, ps });
@@ -23,7 +25,7 @@ export const S = (name, len, slope, head, W, o = {}, feats = []) => ({ name, len
 // Sections added when the runs were made longer. Positions written before that go through X() below.
 const N_ = (...a) => ({ ...S(...a), added: true });
 
-export const MAIN = { id: 'mountain', sections: [
+export const MAIN = { id: 'mountain', cross: 30, turn: 24, bends: 1, sections: [
   // ---- The Crown: bare ridges, seracs and blue ice above the clouds ----
   S('Drop In', 160, 20, 0, 16, { L: -1, R: -1 }, [K(105, 0, 's', 9)]),
   S('Razorback', 340, 17, 25, 15, { L: -1, R: -1 }, [R(50, 60, -6, -6), K(135, 4, 'm'), R(195, 70, 5, 2, 1.2), K(290, -3, 'm')]),
@@ -89,14 +91,74 @@ MAIN.routes = [
 ];
 /** Positions within a course: every section knows where it starts, and routes written relative to a section are placed. */
 function lay(c) {
-  let a = 0, o = 0; for (const s of c.sections) { s.from = a; a += s.len; s.to = a; if (!s.added) { s.old = o; o += s.len; } } c.length = a;
-  const start = name => c.sections.find(s => s.name === name).from;
-  for (const r of c.routes) { const f = r.in ? (a => s => a + s)(start(r.in)) : X; r.at.forEach(q => { q[0] = f(q[0]); }); r.ob.forEach(q => { q[0] = f(q[0]); }); r.strips = r.strips.map(f); }
+  if (c.bends) c.sections = addBends(c);
+  let a = 0, o = 0; for (const s of c.sections) { s.from = a; a += s.len; s.to = a; if (!s.added && !s.bend) { s.old = o; o += s.len; } } c.length = a;
+  const start = name => c.sections.find(s => s.name === name && !s.bend).from;
+  if (!c.plain) fillGaps(c, start);
+  for (const r of c.routes) { const f = r.in ? (a => s => a + s)(start(r.in)) : s => moved(c, s); r.at.forEach(q => { q[0] = f(q[0]); }); r.ob.forEach(q => { q[0] = f(q[0]); }); r.strips = r.strips.map(f); }
   c.laid = true; return start;
 }
+const NEVER = s => s.pipe || s.tunnel || s.bridge || s.pier;
+/** Corners. The sections are mostly straight, because jumps need room to land. Between them the piste swings from side to side,
+    tight enough that nobody gets round flat out. A straight run comes first when the section before ends with a jump. */
+function addBends(c) {
+  const A = c.sections, all = []; let turn = 1;
+  A.forEach((a, i) => {
+    all.push(a); const b = A[i + 1]; if (!i || !b || NEVER(a) && NEVER(b)) return;
+    if (c.routes.some(r => crosses(c, r, i))) return; // side routes stay in one piece
+    let clear = 0; // how far past the end of this section somebody may still be in the air
+    for (const f of a.feats) { if (f.t === 'kicker') clear = Math.max(clear, f.s + f.len + 34 + f.h * 9 - a.len); if (f.t === 'rail' || f.t === 'pit' || f.t === 'shelf') clear = Math.max(clear, f.s + f.len + 25 - a.len); }
+    // A traverse is flatter than the fall line, so it falls away a little more
+    const base = { ...(NEVER(a) ? b : a), feats: [], bend: true, ridge: 0, W: clamp(Math.min(a.W, b.W) + 2, 14, 19), slope: clamp((a.slope + b.slope) / 2 + 2, 15, 22), ice: Math.min(a.ice || 0, b.ice || 0) };
+    if (clear > 8) all.push({ ...base, feats: [], len: Math.ceil(clear), head: a.head });
+    // One swing, a chicane or a snake, never the same twice in a row
+    const n = [2, 1, 3, 2, 1][i % 5]; if (Math.abs(a.head) > 12) turn = -Math.sign(a.head); // always the longer way round
+    for (let k = 0; k < n; k++, turn = -turn) all.push({ ...base, feats: [], len: n === 3 ? 62 : 74, head: turn * (n === 3 ? 44 : 50) });
+  });
+  return all;
+}
+/** Does this side route run past the end of section i, as the course was drawn? */
+function crosses(c, r, i) {
+  const S0 = c.sections, end = S0.slice(0, i + 1).reduce((x, s) => x + s.len, 0);
+  let k = 0, o = 0; const starts = S0.map(s => { const x = [k, o]; k += s.len; if (!s.added) o += s.len; return x; });
+  const at = s => { if (c !== MAIN) return s; if (r.in) return starts[S0.findIndex(q => q.name === r.in)][0] + s; let j = 0; S0.forEach((q, n) => { if (!q.added && starts[n][1] <= s) j = n; }); return starts[j][0] + s - starts[j][1]; };
+  return at(r.at[0][0]) < end + 10 && at(r.at.at(-1)[0]) > end - 10;
+}
+/** Nobody should ride for more than a few seconds without something to jump off or grind on. Wherever the drawn course leaves a hole,
+    this puts in a small ramp where there is room to land, or a rail that follows the corner on its inside. */
+function fillGaps(c, start) {
+  const busy = [], A = c.sections, zone = s => c.zone ? c.zone.id : s > start('Outskirts') ? 'neon' : s > start('Treeline') ? 'timber' : 'crown';
+  for (const q of A) {
+    if (q.pipe) busy.push([q.from, q.to]);
+    for (const f of q.feats) { const a = q.from + f.s, e = { kicker: [25, f.len + 45 + f.h * 8], rail: [10, f.len + 15], pit: [30, f.len + 40], drop: [15, 50], shelf: [5, f.len + 10], roll: [5, f.len + 10], gully: [5, f.len + 10] }[f.t]; if (e) busy.push([a - e[0], a + e[1]]); }
+  }
+  const into = s => A.find(q => s < q.to) || A.at(-1);
+  const taken = (s0, s1, p) => A.some(q => q.feats.some(f => (f.t === 'car' || f.t === 'barrier' || f.t === 'isle') && q.from + f.s > s0 && q.from + f.s < s1 && Math.abs(f.p - p) < 4.5 + (f.r || 0) * .5)); // cars and islands stand in the way
+  const finish = c.finish ? start(c.finish) + 300 : c.length; busy.push([finish - 60, c.length]); busy.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const add = []; let n = 0, a = 95;
+  for (const [from, to] of busy) {
+    while (from - a > 78) {
+      const s = a + 12, room = from - a, q = into(s); let straight = 0; while (straight < 130 && Math.abs(into(s + straight).head - q.head) < 12) straight += 5; // how far until the piste turns
+      const far = into(s + 45).head - q.head, W = Math.min(q.W, into(s + 50).W), side = Math.abs(far) > 12 ? Math.sign(far) : n % 4 < 2 ? 1 : -1, off = Math.max(q.ridge > 0 ? 14 : 4, W * .45), z = zone(s); n++; // the inside of the next corner
+      if (straight >= 90 && room > 100 && n % 3) { // two small ones side by side where the piste is wide, else one a little off the middle
+        const k = K(0, 0, straight >= 125 && room > 135 && !q.tunnel ? 'm' : 's');
+        for (const e of [side, -side]) if ((e === side || W >= 19) && !taken(s - 5, s + 100, e * off)) add.push([s, { ...k, p: e * off }]);
+        a = s + k.len + 42 + k.h * 8;
+      } else { const len = clamp(room - 30, 38, 58), p = side * off * (taken(s - 5, s + len + 30, side * off) ? -1 : 1); add.push([s, R(0, len, p, p, 1, z === 'neon' ? { neon: 1 } : z === 'timber' ? { log: 1 } : {})]); a = s + len + 32; }
+    }
+    a = Math.max(a, to);
+  }
+  for (const [s, f] of add) { const q = into(s); f.s = s - q.from; q.feats.push(f); }
+}
 /** Where a position on the mountain from before it grew is now. */
-export const X = old => { let hit = MAIN.sections[0]; for (const s of MAIN.sections) if (!s.added && s.old <= old) hit = s; return hit.from + old - hit.old; };
-const start = lay(MAIN);
+const moved = (c, old) => { let hit = c.sections[0]; for (const s of c.sections) if (!s.added && !s.bend && s.old <= old) hit = s; return hit.from + old - hit.old; };
+export const X = old => moved(MAIN, old);
+/** Where a position on a course is now that the corners are in. `drawn` counts the sections without them. */
+export function placed(c, drawn) {
+  c = c || MAIN; if (!c.laid) lay(c); if (c.trial) return drawn; let added = 0; for (const s of c.sections) if (s.bend) { if (s.from - added < drawn) added += s.len; } return drawn + added;
+}
+export const sectionStart = (c, name) => { if (!c.laid) lay(c); return c.sections.find(s => s.name === name && !s.bend).from; };
+MAIN.finish = 'The Stadium'; const start = lay(MAIN);
 /** Where Ember Timber and Neonfall begin on the mountain, and the end of the last race. */
 export const Z1 = start('Treeline'), Z2 = start('Outskirts'), FINISH = X(8680);
 export const ZONES = [
@@ -108,7 +170,10 @@ export const ZONES = [
 export let course = MAIN, SECTIONS = MAIN.sections, ROUTES = MAIN.routes, LENGTH = MAIN.length;
 /** Style borders: positions before S1 look like the Crown, before S2 like Ember Timber, the rest like Neonfall. */
 export let S1 = Z1, S2 = Z2;
-export const sectionAt = s => SECTIONS.find(x => s < x.to) || SECTIONS[SECTIONS.length - 1];
+/** The last finish line on this course. */
+export let FINAL = FINISH;
+let hint = 0;
+export const sectionAt = s => { const x = SECTIONS[hint]; if (x && s < x.to && s >= x.from) return x; const i = SECTIONS.findIndex(q => s < q.to); return SECTIONS[hint = i < 0 ? SECTIONS.length - 1 : i]; };
 export const zoneAt = s => course.zone || ZONES[s < Z1 ? 0 : s < Z2 ? 1 : 2];
 
 // ---- Tables at 1 m resolution ----------------------------------------------------------------
@@ -131,6 +196,8 @@ export const baseY = s => at(T.b, s);
 /** How deep the gully is here, and where its bottom runs. */
 export const gullyAt = s => at(T.gully, s), gullyMid = s => at(T.mid, s);
 export const headAt = s => at(T.head, s) * deg;
+/** City: how high the ride runs above the streets, how high those streets are, and metres from the middle to the houses, which stop a rider (0: nothing to hit). */
+export const deckAt = s => at(T.deck, s), floorY = s => at(T.floor, s), wallAt = s => { const w = at(T.wall, s); return w > 0 && w < 28.5 ? widthAt(s) + w : 0; };
 export const sideAt = (s, right) => at(right ? T.R : T.L, s);
 
 // ---- Side route tables, 1 m apart: where the middle of the line runs and how high it sits
@@ -142,7 +209,7 @@ export const routeAt = (s, p, m = 0) => ROUTES.find(r => s > r.s0 - 2 && s < r.s
 export const routeNear = (s, p, m = 2, ds = 0) => ROUTES.some(r => s > r.s0 - 8 - ds && s < r.s1 + (r.drop ? 45 : 12) + ds && [s - ds, s, s + ds].some(x => Math.abs(p - routeP(r, x)) < r.w + m));
 
 // ---- Course <-> world -------------------------------------------------------------------------
-const PC = 42; // beyond this the cross-course lines run straight sideways so bends never fold over
+let PC = 42; // beyond this the cross-course lines run straight sideways so bends never fold over
 export function toWorld(s, p, out) {
   const q = clamp(p, -PC, PC), sn = at(T.sin, s), cs = at(T.cos, s);
   out.x = at(T.c, s) + q * cs + (p - q);
@@ -151,14 +218,14 @@ export function toWorld(s, p, out) {
 }
 const co = { s: 0, p: 0 };
 export function toCourse(x, z, out = co) {
-  const d = -z; let s = d, sn, cs, u;
-  for (let k = 0; k < 4; k++) {
-    sn = at(T.sin, s); cs = at(T.cos, s); u = x - at(T.c, s);
-    const q = clamp(u * cs - (d - s) * sn, -PC, PC);
-    s = lerp(s, d + q * sn, k ? .8 : 1);
+  const d = -z; let s = d, was = d, err = 0;
+  for (let k = 0; k < 9; k++) { // in a tight corner simple steps close in slowly, so aim along the line through the last two
+    const sn = at(T.sin, s), cs = at(T.cos, s), e = d + clamp((x - at(T.c, s)) * cs - (d - s) * sn, -PC, PC) * sn - s;
+    if (Math.abs(e) < 1e-4) break;
+    const m = k && Math.abs(s - was) > 1e-9 ? clamp((e - err) / (s - was), -2.5, -.35) : -1; was = s; err = e; s -= e / m;
   }
-  sn = at(T.sin, s); cs = at(T.cos, s);
-  out.s = s; out.p = (x - at(T.c, s)) * cs - (d - s) * sn;
+  const cs = at(T.cos, s), near = (x - at(T.c, s)) * cs - (d - s) * at(T.sin, s), q = clamp(near, -PC, PC);
+  out.s = s; out.p = q + (near - q) / cs; // further out the lines run straight sideways, see toWorld
   return out;
 }
 
@@ -182,7 +249,9 @@ export function terrain(s, p, top = false) {
   // Sides: snow banks that keep riders in, or a berm followed by a fall
   const side = at(p > 0 ? T.R : T.L, s), over = a - W;
   let edge = 0;
-  if (over > -7) {
+  if (over > -7 && course.city) { // snow the ploughs pushed aside and level ground up to the houses, or a low kerb of snow and then the drop to the streets
+    const o = over + 7; edge = lerp(.8 * smooth(1, 6.5, o) - at(T.deck, s) * smooth(8.2, 9.8, o), 2.4 * (1 - Math.exp(-.021 * o * o / 2.4)), smooth(-.9, .9, side));
+  } else if (over > -7) {
     const o = over + 7;
     const wall = o < 22 ? .021 * o * o : .021 * 484 + (o - 22) * .92 * Math.exp(-(o - 22) / 130);
     const wallCap = 62 * (1 - Math.exp(-wall / 62));
@@ -200,7 +269,7 @@ export function terrain(s, p, top = false) {
     h += (noise(s * .035 + 7, p * .06) * .5 + noise(s * .11, p * .13 + 40) * .05) * nat * calm;
   }
   if (pipe > .001) h += (pipeH(a) + Math.max(0, a - 20) * .35) * pipe;
-  if (over > 12) h += (noise(s * .022, p * .025) * 9 + noise(s * .07, p * .08) * 2.6) * smooth(12, 60, over);
+  if (over > 12) { if (!course.city) h += (noise(s * .022, p * .025) * 9 + noise(s * .07, p * .08) * 2.6) * smooth(12, 60, over); else if (sectionAt(s).park) h += (noise(s * .03, p * .035) + 1) * 1.7 * smooth(12, 40, over); } // the park rolls gently
   for (const f of shelves) if (s > f.s && s < f.s + f.len + 3) h += shelfH(f, s, p);
   const pit = at(T.pit, s);
   if (pit > .01) h -= pit * (1 - smooth(W + 4, W + 26, a));
@@ -271,21 +340,25 @@ const addOb = (s, p, r, kind, scale, h = 6, onRoute = false) => {
 /** Lay out a course: tables, features, routes, rails, obstacles and pickups. */
 function build() {
   N = LENGTH + 700;
-  T = { slope: tab(), head: tab(), W: tab(), L: tab(), R: tab(), ridge: tab(), pipe: tab(), ice: tab(), town: tab(), c: tab(), b: tab(), sin: tab(), cos: tab(), pit: tab(), gully: tab(), mid: tab() };
+  T = { slope: tab(), head: tab(), W: tab(), L: tab(), R: tab(), ridge: tab(), pipe: tab(), ice: tab(), town: tab(), c: tab(), b: tab(), sin: tab(), cos: tab(), pit: tab(), gully: tab(), mid: tab(), deck: tab(), wall: tab(), floor: tab() };
+  PC = course.cross || 42; hint = 0;
   for (let i = 0; i <= N; i++) {
     const s = sectionAt(i);
     T.slope[i] = s.slope; T.head[i] = i < 60 ? 0 : s.head; T.W[i] = s.W; T.L[i] = s.L; T.R[i] = s.R;
     T.ridge[i] = s.ridge && i > s.from + 45 && i < s.to - 45 ? s.ridge : 0;
     T.pipe[i] = s.pipe && i > s.from + 12 && i < s.to - 12 ? 1 : 0;
     T.ice[i] = s.ice || 0; T.town[i] = s.town || s.tunnel ? 1 : 0;
+    if (course.city) { T.deck[i] = s.deck || 0; T.wall[i] = s.wall || 30; }
   }
-  blur(T.slope, 30); blur(T.head, 38); blur(T.W, 22); blur(T.L, 45); blur(T.R, 45); blur(T.ridge, 22); blur(T.pipe, 14); blur(T.ice, 18); blur(T.town, 15);
+  if (course.city) { blur(T.deck, 16); blur(T.wall, 14); }
+  blur(T.slope, 30); blur(T.head, course.turn || 38); blur(T.W, 22); blur(T.L, 45); blur(T.R, 45); blur(T.ridge, 22); blur(T.pipe, 14); blur(T.ice, 18); blur(T.town, 15);
   for (const a of [kickers, rails, pits, shelves, isles, drops, rolls, gullies, pads, boxes, obstacles, pickups]) a.length = 0; obBucket.clear();
+  const cars = [], bars = [];
   for (const sec of SECTIONS) for (const f of sec.feats) {
     const g = { ...f, s: f.s + sec.from, sec };
-    ({ kicker: kickers, rail: rails, pit: pits, shelf: shelves, isle: isles, drop: drops, roll: rolls, gully: gullies, pad: pads, box: boxes })[f.t].push(g);
+    ({ kicker: kickers, rail: rails, pit: pits, shelf: shelves, isle: isles, drop: drops, roll: rolls, gully: gullies, pad: pads, box: boxes, car: cars, barrier: bars })[f.t].push(g);
   }
-  kickers.sort((a, b) => a.s - b.s);
+  kickers.sort((a, b) => a.s - b.s); rails.sort((a, b) => a.s - b.s);
   // Rideable width never drops below a full-width ramp
   {
     let c = 0, b = 0;
@@ -299,6 +372,9 @@ function build() {
     for (const r of rolls) for (let i = Math.floor(r.s); i <= r.s + r.len; i++) T.b[i] += r.h * .5 * (1 - Math.cos((i - r.s) / r.wave * Math.PI * 2)) * smooth(r.s, r.s + r.wave, i) * (1 - smooth(r.s + r.len - 6, r.s + r.len, i));
     for (const g of gullies) for (let i = Math.floor(g.s); i <= g.s + g.len; i++) { const e = smooth(g.s, g.s + 45, i) * (1 - smooth(g.s + g.len - 40, g.s + g.len, i)); T.gully[i] = g.h * e; T.mid[i] = g.amp * e * Math.sin((i - g.s) / g.wave * Math.PI * 2); }
     for (const q of pits) for (let i = Math.floor(q.s) - 3; i < q.s + q.len + 4; i++) T.pit[i] = q.depth * smooth(q.s, q.s + 3, i) * (1 - smooth(q.s + q.len - 3, q.s + q.len, i));
+    if (course.city) { // the streets below follow the ride, but smoothly, and never rise above it
+      for (let i = 0; i <= N; i++) T.floor[i] = T.b[i] - T.deck[i]; const even = blur(Float32Array.from(T.floor), 60); for (let i = 0; i <= N; i++) T.floor[i] = Math.min(even[i], T.floor[i] + 1) - 1.4;
+    }
   }
   for (const r of ROUTES) {
     const A = r.at, n = r.at.at(-1)[0] - A[0][0]; r.s0 = A[0][0]; r.s1 = A.at(-1)[0]; r.mid = (r.s0 + r.s1) / 2; r.side = Math.sign(A[2][1]); r.P = new Float32Array(n + 2); r.H = new Float32Array(n + 2);
@@ -331,14 +407,18 @@ function build() {
       let p = null; for (let d = 1; d < 40 && p === null; d++) for (const q of [f.p + d * (Math.sign(f.p) || 1), f.p - d * (Math.sign(f.p) || 1)]) if (p === null && Math.abs(q) < W && !hit(f, q, r)) p = q;
       if (p === null) isles.splice(isles.indexOf(f), 1); else f.p = p;
     }
+    // Nothing in the way right behind a corner, where nobody can see it coming
+    for (const f of [...isles]) { const q = sectionAt(f.s); if (f.s - q.from < 75 && sectionAt(q.from - 1).bend) isles.splice(isles.indexOf(f), 1); }
     for (const f of isles) {
-      const kind = f.kind || (f.s < Z1 ? 'spire' : 'tree');
+      const kind = f.kind || (zoneAt(f.s).id === 'crown' ? 'spire' : 'tree');
       if (kind === 'big') { addOb(f.s, f.p, f.r, 'big', 1, f.r * 1.7); continue; }
       if (kind === 'giant') { addOb(f.s, f.p, 1.25, 'giant', 1, 30); continue; }
       for (let i = 0; i < 5; i++) addOb(f.s + (rnd() - .5) * f.r * 2.4, f.p + (rnd() - .5) * f.r, .7, kind, 1 + rnd() * .5);
     }
+    for (const c of cars) addOb(c.s, c.p, 1.15, 'car', 1, 1.35);
+    for (const c of bars) addOb(c.s, c.p, .7, 'barrier', 1, .85);
     for (let s = 90; s < LENGTH; s += 5) {
-      const sec = sectionAt(s), z = zoneAt(s).id, W = widthAt(s);
+      const sec = sectionAt(s); if (course.city && !sec.park) continue; const z = zoneAt(s).id, W = widthAt(s);
       if (sec.tunnel || sec.lake || sec.trestle || pipeAt(s) > .05 || pits.some(q => s > q.s - 6 && s < q.s + q.len + 6)) continue;
       for (const side of [-1, 1]) {
         if (sideAt(s, side > 0) < .4) continue;
@@ -367,7 +447,7 @@ function build() {
 export function use(c) {
   c = c || MAIN; if (c === course && N) return false; if (!c.laid) lay(c);
   course = c; SECTIONS = c.sections; ROUTES = c.routes; LENGTH = c.length; S1 = Z1; S2 = Z2;
-  if (c.zone) { S1 = c.zone.id === 'crown' ? 1e6 : -1e3; S2 = c.zone.id === 'neon' ? -1e3 : 1e6 + 1; }
+  FINAL = c.finish ? c.sections.find(s => s.name === c.finish && !s.bend).from + 300 : c.length; if (c.zone) { S1 = c.zone.id === 'crown' ? 1e6 : -1e3; S2 = c.zone.id === 'neon' ? -1e3 : 1e6 + 1; }
   build(); c.tubes = ROUTES.some(r => r.under); return true;
 }
 build();

@@ -1,6 +1,9 @@
 // One drawing per item, made for this game. 32 by 32, single colour.
 const S = (d, f = '') => `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${d}</g>${f && `<g fill="currentColor">${f}</g>`}</svg>`;
 export const ICON = {
+  spark: S('<path d="M16 6v11l7 4"/><circle cx="16" cy="17" r="12"/><path d="M12 2h8"/>'), knock: S('<path d="M5 24h22c-3-3-3-6-3-11a8 8 0 0 0-16 0c0 5 0 8-3 11z"/>', '<circle cx="16" cy="28" r="2.800"/><circle cx="16" cy="4" r="2"/>'),
+  keg: S('<path d="M9 8c-3 5-3 13 0 19h14c3-6 3-14 0-19zM7 13h18M7 22h18M16 8c0-4 3-5 6-5"/>', '<path d="M24 1l1 2 2 0-1.500 1.500 .5 2.500-2-1-2 1 .5-2.500L21 3h2z"/>'), copy: S('<path d="M3 25c7 0 9-5 10-10M19 25c7 0 9-5 10-10M8 11l5-4 3 5M24 11l5-4"/>', '<circle cx="7" cy="6" r="3"/><circle cx="22" cy="6" r="3"/>'),
+  gates: S('<path d="M8 29V5M24 29V5"/>', '<path d="M8 5h9v7H8zM24 5h-5v7h5z"/>'),
   race: S('<path d="M7 29V4M7 5h19l-5 6 5 6H7"/>', '<path d="M7 5h6v6H7zM13 11h6v6h-6z"/>'), trick: S('', '<path d="M16 2l4.200 9 9.800 1.200-7.200 6.800 1.900 9.700L16 23.900 7.300 28.700l1.900-9.700L2 12.200 11.800 11z"/>'),
   air: S('<path d="M3 27h13c2-6 3-9 4-14M21 9l2-6M27 13l3-5M25 19l5-1"/>', '<path d="M3 28c9 0 14-5 16-15l3 15z"/>'), slide: S('<path d="M4 5l24 22M20 27h8v-7"/>', '<circle cx="9" cy="19" r="5"/><circle cx="16" cy="25" r="4"/><circle cx="6" cy="27" r="3"/>'),
   life: S('', '<path d="M17 2c6 6 10 11 8 18a9.500 9.500 0 0 1-18 0c-1-5 2-8 3-12 2 1 3 3 3 5 3-3 4-7 4-11z"/>'),

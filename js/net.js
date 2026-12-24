@@ -25,7 +25,7 @@ export class Puppet {
     const f = num(a[13]) | 0, mode = f & 4 ? S.mode : MODES[int(a[11], 4)] || 'ground', G = M.ground(this.p.x, this.p.z, g).h; this.high = this.p.y - G; this.late = clamp(late, 0, .3); this.at = 0;
     this.aim(0); if (this.on) { this.off.subVectors(S.pos, this.t); if (this.off.length() > 14) this.off.set(0, 0, 0); } this.on = true;
     if (mode !== this.mode) { if (mode === 'crash') S.emit('crash', { why: 'Knocked down' }); if (mode === 'air' && this.mode === 'ground') S.emit('takeoff', { charge: 0 }); if (mode === 'ground' && this.mode === 'air') { S.landT = 0; S.emit('land', { impact: 6, air: S.airT }); } if (mode === 'air') S.airT = 0; this.mode = mode; }
-    S.mode = mode; S.lean = num(a[12], -200, 200) / 100; S.switch = !!(f & 1); S.oob = f & 4 ? .3 : 0; S.charge = f & 8 ? .5 : 0; S.input.jump = !!(f & 8); S.input.pitch = f & 2 ? 1 : f & 16 ? -1 : 0; S.railStyle = RAILS[f >> 5 & 3]; if (f & 128) S.immune = Math.max(S.immune, .3);
+    S.mode = mode; S.lean = num(a[12], -200, 200) / 100; S.carve = clamp(Math.abs(S.lean)); S.slide = f & 256 ? .8 : 0; S.drift = f & 256 ? 1 : 0; S.switch = !!(f & 1); S.oob = f & 4 ? .3 : 0; S.charge = f & 8 ? .5 : 0; S.input.jump = !!(f & 8); S.input.pitch = f & 2 ? 1 : f & 16 ? -1 : 0; S.railStyle = RAILS[f >> 5 & 3]; if (f & 128) S.immune = Math.max(S.immune, .3);
   }
   aim(age) {
     const t = age + this.late, m = this.mode; this.t.copy(this.p).addScaledVector(this.v, t); if (m === 'air') this.t.y = Math.max(this.p.y + this.v.y * t - TUNE.gAir * t * t / 2, M.ground(this.t.x, this.t.z, g).h);
@@ -98,7 +98,7 @@ export class Net {
   alive(m) { return !!m && (m.me || m.d.in === this.race?.id && performance.now() - m.h.at < GONE); }
 
   pack(r, i) {
-    const S = r.sim, q = S.q, h = x => Math.round(x * 100), k = x => Math.round(x * 1000), f = (S.switch ? 1 : 0) | (S.input.pitch > .3 || S.push.t > 0 ? 2 : 0) | (S.oob > 0 ? 4 : 0) | (S.charge > .02 ? 8 : 0) | (S.input.pitch < -.3 ? 16 : 0) | Math.max(0, RAILS.indexOf(S.mode === 'rail' ? S.railStyle : '')) << 5 | (S.immune > 0 ? 128 : 0);
+    const S = r.sim, q = S.q, h = x => Math.round(x * 100), k = x => Math.round(x * 1000), f = (S.switch ? 1 : 0) | (S.input.pitch > .3 || S.push.t > 0 ? 2 : 0) | (S.oob > 0 ? 4 : 0) | (S.charge > .02 ? 8 : 0) | (S.input.pitch < -.3 ? 16 : 0) | Math.max(0, RAILS.indexOf(S.mode === 'rail' ? S.railStyle : '')) << 5 | (S.immune > 0 ? 128 : 0) | (S.slide > .4 && S.mode === 'ground' ? 256 : 0);
     return [i, h(S.pos.x), h(S.pos.y), h(S.pos.z), Math.round(S.vel.x * 10), Math.round(S.vel.y * 10), Math.round(S.vel.z * 10), k(q.x), k(q.y), k(q.z), k(q.w), MODES.indexOf(S.mode), h(clamp(S.lean, -2, 2)), f, r.done ? h(r.done) : 0];
   }
   /** Called every frame. */

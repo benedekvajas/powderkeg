@@ -32,9 +32,9 @@ export class Environment {
     this.dir = new THREE.Vector3(); this.night = 0;
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(3200, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: C(0) }, hor: { value: C(0) }, fogc: { value: C(0) }, sunc: { value: C(0) }, dir: { value: this.dir }, night: { value: 0 }, time: { value: 0 } },
+      uniforms: { top: { value: C(0) }, hor: { value: C(0) }, fogc: { value: C(0) }, sunc: { value: C(0) }, dir: { value: this.dir }, night: { value: 0 }, time: { value: 0 }, aurora: { value: 1 } },
       vertexShader: 'varying vec3 v;void main(){v=normalize(position);vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
-      fragmentShader: `varying vec3 v;uniform vec3 top,hor,fogc,sunc,dir;uniform float night,time;
+      fragmentShader: `varying vec3 v;uniform vec3 top,hor,fogc,sunc,dir;uniform float night,time,aurora;
         float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}
         float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=h(vec3(i,1.)),b=h(vec3(i+vec2(1,0),1.)),c=h(vec3(i+vec2(0,1),1.)),d=h(vec3(i+vec2(1,1),1.));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
         float fb(vec2 p){return n2(p)*.55+n2(p*2.1+3.)*.28+n2(p*4.3+9.)*.17;}
@@ -47,7 +47,7 @@ export class Environment {
           c=mix(c,mix(hor*1.12+sunc*.12,vec3(1.),.25*(1.-night)),cl*.55);
           if(night>.6){vec3 g=floor(d*210.);float r=h(g);c+=vec3(.85,.93,1.)*step(.9972,r)*(.4+.6*h(g+3.))*smoothstep(.05,.4,d.y)*smoothstep(.6,1.,night)*(.7+.3*sin(time*2.+r*900.));
             float a=atan(d.x,-d.z);float w=sin(a*2.6+time*.05+sin(a*5.+time*.11)*.5);float band=exp(-pow((d.y-.36-w*.09)*6.,2.));
-            float ray=.45+.55*n2(vec2(a*26.+time*.25,time*.12));c+=mix(vec3(.05,.95,.55),vec3(.1,.45,1.),smoothstep(.3,.55,d.y))*band*ray*.34*smoothstep(.65,1.,night);}
+            float ray=.45+.55*n2(vec2(a*26.+time*.25,time*.12));c+=mix(vec3(.05,.95,.55),vec3(.1,.45,1.),smoothstep(.3,.55,d.y))*band*ray*.34*aurora*smoothstep(.65,1.,night);}
           gl_FragColor=vec4(c,1.);}`,
     }));
     this.sky.frustumCulled = false; this.sky.renderOrder = -10; scene.add(this.sky);
@@ -72,7 +72,7 @@ export class Environment {
     // The sun sets and the moon rises: dip the light while the direction swings over
     const swing = a.az * b.az < 0 ? Math.abs(t * 2 - 1) : 1; this.sun.intensity = L('I') * lerp(.25, 1, swing);
     this.hemi.color.lerpColors(a.hs, b.hs, t); this.hemi.groundColor.lerpColors(a.hg, b.hg, t); this.hemi.intensity = L('H');
-    this.night = u.night.value = L('night'); u.time.value = time;
+    this.night = u.night.value = L('night'); u.time.value = time; u.aurora.value = M.course.city ? .3 : 1; // the city is brighter than the sky
     this.fog.color.copy(u.fogc.value); this.fog.density = L('den');
     const az = L('az'), el = L('el'); this.dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
     const e = this.ext || 60, step = e / 512, fx = Math.round(focus.x / step) * step, fz = Math.round((focus.z - e * .45) / step) * step, fy = Math.round((focus.y - e * .14) / step) * step;

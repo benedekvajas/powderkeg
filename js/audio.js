@@ -70,7 +70,7 @@ export class Audio {
     const big = air && S.airT > .35 && S.ttl > .22, down = S && S.mode === 'crash';
     set(this.stems.drums.gain, big ? 0 : 1, big ? .1 : .008); set(this.lp.frequency, this.hold ? 420 : down ? 700 : big ? 1100 : 20000, big || down ? .12 : .025); set(this.stems.lit.gain, S && S.od > 0 ? 1 : 0, .15);
     set(this.sendS.gain, tunnel ? .5 : 0, .15); set(this.sendM.gain, tunnel ? .22 : 0, .15); if (this.voice && down !== this.wasDown) { this.wasDown = down; for (const n of this.voice.src) n.playbackRate.setTargetAtTime(down ? .86 : 1, t, down ? .16 : .1); }
-    const L = this.loops; if (!L) return; const slip = clamp((S?.slip || 0) / 9), lean = S ? clamp(Math.abs(S.lean || 0) / 1.1) : 0, edge = ground ? clamp(lean * .75 + slip * .6) * clamp(sp / 14) : 0;
+    const L = this.loops; if (!L) return; const edge = ground ? clamp((S.carve || 0) * .6 + (S.slide || 0) * .6 + (S.deep || 0) * .2) * clamp(sp / 14) : 0;
     set(L.glide.g.gain, ground ? .1 + .5 * fast : 0, .035); set(L.glide.s.playbackRate, .8 + fast * .5, .15); set(L.glide.f.frequency, 900 + 7000 * fast, .1);
     set(L.carve.g.gain, edge * .62, .03); set(L.carve.s.playbackRate, .86 + fast * .3, .1); set(L.carve.p.pan, S && ground ? clamp((S.lean || 0) * .35, -.4, .4) : 0, .08);
     set(L.wind.g.gain, fast * fast * (air ? 1 : .5), .12); set(L.wind.s.playbackRate, .75 + fast * .6, .2); set(L.grind.g.gain, S && S.mode === 'rail' ? .5 : 0, .012); set(L.grind.s.playbackRate, .88 + fast * .22, .1);
@@ -89,7 +89,7 @@ export class Audio {
     if (k === 'strip') { name = 'boostOn'; rate = 1.3; v = .8; }
     if (VARIANTS[k]) name = k + (Math.random() * VARIANTS[k] | 0); if (!this.gap(name, k === 'cheer' ? 1.2 : .035)) return;
     if (k in KEYED) { let step = 0; if (k === 'trick') { const i = Math.min(Math.max(0, n - 1), 9); step = J.scale[i % 5] + 12 * (i / 5 | 0); } const minor = J.scale[1] === 3; rate = semis(near(J.root + (MAJOR.has(k) && minor ? 3 : 0) - KEYED[k]) + step); }
-    else if (!['strip', 'move', 'ok', 'back', 'count', 'warn'].includes(k)) rate = 1 + (Math.random() - .5) * .09;
+    else if (!['strip', 'move', 'ok', 'back', 'count', 'warn'].includes(k)) rate = 1 + (Math.random() - .5) * .09; if (k === 'pick' && n) rate = 1 + .05 * n;
     if (DUCK[k] && v > .5) { const g = this.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(DUCK[k], t, .012); g.setTargetAtTime(1, t + .16, .28); }
     this.shot(name, v, rate, pan);
   }

@@ -1,16 +1,19 @@
 // Computer riders. They use the same sim and the same inputs as the player.
 import * as M from './mountain.js';
-import { clamp, wrapPi, rng, TAU } from './util.js';
+import { clamp, lerp, wrapPi, rng, TAU } from './util.js';
+import { TUNE } from './sim.js';
 
 const w = {};
 export class Bot {
-  constructor(sim, { skill = .7, style = .5, seed = 1, aggro = .2 } = {}) {
-    this.sim = sim; sim.fresh = true; this.skill = skill; this.style = style; this.aggro = aggro; this.rnd = rng(seed);
+  constructor(sim, { skill = .7, style = .5, seed = 1, aggro = .2, reach = 1 } = {}) {
+    this.sim = sim; sim.fresh = true; this.skill = skill; this.style = style; this.aggro = aggro; this.reach = reach; this.rnd = rng(seed);
     this.lane = (this.rnd() * 2 - 1) * .5; this.goal = null; this.seen = new Set(); this.plan = null; this.side = this.rnd() < .5 ? -1 : 1; this.wasAir = false; this.laneT = 0; this.asked = null; this.route = null;
+    // Orders from a game mode: go after this rider, keep away from that one, ride through this spot
+    this.chase = this.avoid = this.mark = null; this.ready = 0;
   }
   think(dt, others = []) {
     const S = this.sim, I = S.input, r = this.rnd;
-    I.shove = false; I.reset = false;
+    I.shove = I.reset = I.drift = false;
     if (S.mode === 'crash') { I.jump = r() < .3; I.steer = I.pitch = I.grabs = 0; I.boost = false; return; }
     if (S.mode === 'air') return this.fly(I);
     this.wasAir = false; this.plan = null; I.grabs = 0;
@@ -32,7 +35,8 @@ export class Bot {
     const line = this.route;
     // Choose the next ramp or rail worth riding
     if (this.goal && S.s > this.goal.s + (this.goal.t === 'kicker' ? this.goal.len : 0)) this.goal = null;
-    if (!this.goal && !line) for (const f of [...M.kickers, ...M.rails]) {
+    if (this.mark || this.chase) { this.goal = null; this.route = null; }
+    else if (!this.goal && !line) for (const f of [...M.kickers, ...M.rails]) {
       if (f.s < S.s + 8 || f.s > S.s + 95 || this.seen.has(f)) continue;
       if (f.fly) { this.seen.add(f); continue; }
       const must = f.t === 'kicker' && f.w > 30, reach = Math.abs(f.t === 'kicker' ? f.p - S.p : f.p0 - S.p) < (f.s - S.s) * (f.t === 'kicker' ? .42 : .3);
@@ -47,6 +51,9 @@ export class Bot {
     if (line) { look = 7 + v * .42; pT = M.routeP(line, S.s + look); for (const [s, d] of line.ob) if (s > S.s - 1 && s < S.s + 34) pT = M.routeP(line, S.s + look) - Math.sign(d) * 1.5; }
     if (pipe) { look = 15 + v * .1; pT = this.side * (this.style > .35 ? 17 : 6); if (Math.abs(S.p) > 9 && S.landT < .6) this.side = -Math.sign(S.p); }
 
+    if (this.mark) { const d = this.mark.s - S.s; look = clamp(d, 5, 14 + v * .75); pT = lerp(S.p, this.mark.p, clamp(look / Math.max(5, d))); }
+    if (this.chase) { look = clamp(this.chase.s - S.s + v * .25, 7, 14 + v * .6); pT = clamp(this.chase.p, -W + 1.5, W - 1.5); }
+    if (this.avoid && Math.abs(this.avoid.s - S.s) < 22) pT = clamp(S.p + (S.p >= this.avoid.p ? 1 : -1) * W * .7, -W + 2, W - 2);
     // Out for revenge: ride alongside whoever it is
     if (this.hunt && !line) { const h = this.hunt, d = h.s - S.s; if (Math.abs(d) < 26 && M.pipeAt(S.s) < .3) { this.goal = null; pT = clamp(h.p + (S.p > h.p ? 1.5 : -1.5), -W + 2, W - 2); look = 7 + v * .3; } }
     // Dodge
@@ -60,14 +67,27 @@ export class Bot {
     I.steer = clamp(err * (pipe ? 3 : 2.6), -1, 1);
     I.pitch = Math.abs(err) > .75 && v > 24 && !pipe ? -.6 : Math.abs(err) < .25 ? 1 : 0;
 
+    // Too fast for the next corner: sit up, then brake
+    let bend = 0; for (let d = 10; d < 20 + v * 1.6; d += 12) bend = Math.max(bend, Math.abs(wrapPi(M.headAt(S.s + d + 8) - M.headAt(S.s + d - 8))) / 16);
+    const safe = Math.sqrt(TUNE.hold * (.8 + S.stats.edge * .04) * (.8 + this.skill * .25) / Math.max(bend, .004));
+    if (S.blind > 0) I.steer = clamp(I.steer + Math.sin(S.blind * 9) * .6, -1, 1); // can't see a thing
+    if (this.chase && this.chase.s < S.s - 2) I.pitch = this.chase.s < S.s - 8 ? -.8 : -.3; // wait for them
+    if (!pipe && v > safe) I.pitch = v > safe * 1.12 ? -.8 : 0;
+    // Better riders swing round it instead, and come out with a push
+    const slip = S.drift > .3 ? wrapPi(want - Math.atan2(S.vel.x, -S.vel.z)) : err;
+    I.drift = !pipe && (this.skill > .35 || S.rule === 'burst') && v > 16 && v > safe * lerp(1.1, .92, this.skill) && Math.abs(slip) > (this.drifts ? .12 : lerp(.5, .34, this.skill));
+    if (I.drift) { I.pitch = 0; I.steer = clamp(slip * 2.6, -1, 1); } this.drifts = I.drift;
+
     // Load on the way up, pop at the lip
     const k = M.kickers.find(k => S.s > k.s - 10 && S.s < k.s + k.len && Math.abs(S.p - k.p) < k.w / 2);
     if (k) I.jump = S.s < k.s + k.len - .6 - v * .012;
     else if (pipe) I.jump = Math.abs(S.p) > 6 && Math.abs(S.p) < 13.4 && Math.sign(S.p) === this.side && this.style > .35;
     else if (g && g.t === 'rail' && Math.abs(S.p - g.p0) < 2.6) { const ds = g.s - S.s; I.jump = ds < v * .85 && ds > v * .16; if (I.jump) I.steer *= .7; } // load, then pop onto the rail
     else I.jump = false;
-    if (I.jump) { I.pitch = 0; if (k) I.steer *= .6; }
-    I.boost = S.od > 0 || (Math.abs(err) < .3 && S.meter > (this.boostOn ? .06 : .45 - this.skill * .2)); this.boostOn = I.boost;
+    if (I.jump) { I.drift = this.drifts = false; I.pitch = 0; if (k) I.steer *= .6; }
+    if (S.rule === 'classic') I.boost = S.od > 0 || (Math.abs(err) < .3 && S.meter > (this.boostOn ? .06 : .45 - this.skill * .2));
+    else I.boost = S.rule === 'burst' && S.meter >= 1 && (this.ready += dt) > 1.2 - this.skill && Math.abs(err) < .35; // set it off once the way is clear
+    if (S.meter < 1) this.ready = 0; this.boostOn = I.boost;
     this.age = (this.age || 0) + dt;
     if (this.age > 14 && S.shoveCd < -5 && r() < this.aggro * dt * 2) for (const o of others) if (o !== S && !o.player && o.mode !== 'crash' && o.immune <= 0 && o.pos.distanceTo(S.pos) < 2.6) I.shove = true;
     // Riders remember who floored them
@@ -85,8 +105,8 @@ export class Bot {
     if (!this.wasAir) {
       this.wasAir = true; const T = S.ttl - .55; this.plan = null;
       if (T > .25 && r() < .5 + this.style * .5) {
-        const flip = T > .9 && r() < this.style * .75, dir = r() < .5 ? -1 : 1, rate = 5.6 + S.stats.spin * .34, fr = 4.1 + S.stats.spin * .24;
-        const eff = T * (.6 + this.skill * .4);
+        const flip = T > .9 && r() < this.style * .75, dir = r() < .5 ? -1 : 1, rate = TUNE.spinTop + S.stats.spin * .34, fr = 4.6 + S.stats.spin * .24;
+        const eff = T * (.6 + this.skill * .4) * this.reach;
         const halves = flip ? 0 : Math.max(0, Math.floor((eff - .3) * rate / Math.PI));
         const flips = flip ? Math.max(0, Math.floor((eff - .25) * fr / TAU)) : 0;
         this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0 };

@@ -11,7 +11,7 @@ import { RIDERS } from './career.js';
 import { TRACKS } from './tracks.js';
 import { clamp, cleanName } from './util.js';
 
-const V = 4, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
+const V = 5, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
 const num = (x, a = -1e6, b = 1e6) => typeof x === 'number' && x >= a && x <= b ? x : 0, int = (x, n) => Number.isInteger(x) && x >= 0 && x < n ? x : -1;
 export const riderOf = id => RIDERS.find(r => r.id === id) || RIDERS[0], g = {};
 
@@ -28,7 +28,7 @@ export class Puppet {
     this.aim(0); if (this.on) { this.off.subVectors(S.pos, this.t); if (this.off.length() > 14) this.off.set(0, 0, 0); } this.on = true;
     if (mode !== this.mode) { if (mode === 'crash') S.emit('crash', { why: 'Knocked down' }); if (mode === 'air' && this.mode === 'ground') S.emit('takeoff', { charge: 0 }); if (mode === 'ground' && this.mode === 'air') { S.landT = 0; S.emit('land', { impact: 6, air: S.airT }); } if (mode === 'air') S.airT = 0; this.mode = mode; }
     S.mode = mode; S.lean = num(a[12], -200, 200) / 100; S.carve = clamp(Math.abs(S.lean)); S.slide = f & 256 ? .8 : 0; S.drift = f & 256 ? 1 : 0; S.switch = !!(f & 1); S.oob = f & 4 ? .3 : 0; S.charge = f & 8 ? .5 : 0; S.input.jump = !!(f & 8); S.input.pitch = f & 2 ? 1 : f & 16 ? -1 : 0; S.railStyle = RAILS[f >> 5 & 3]; if (f & 128) S.immune = Math.max(S.immune, .3);
-    const x = num(a[15], 0, 65535) | 0, k = x >> 8 & 7, u = x >> 4 & 15, m = num(a[16], -1000, 100); S.grabNow = x & 15; S.boosting = !!(x & 4096); if (!k) S.flick = null; else if (S.flick?.i !== k - 1 && TUNE.flick[k - 1]) { S.flick = { i: k - 1, t: 0, T: TUNE.flick[k - 1].t, n: 1 }; S.emit('flick', { i: k - 1 }); } if (!u) S.super = null; else if (S.super?.i !== u - 1 && SUPERS[u - 1]) S.super = { i: u - 1, t: 0 }; S.od = m < 0 ? -m / 10 : 0; S.meter = m > 0 ? m / 100 : 0;
+    const x = num(a[15], 0, 65535) | 0, k = x >> 8 & 7, u = x >> 4 & 15, m = num(a[16], -1000, 100); S.grabNow = x & 15; if (x & 4096 && !this.jets && S.rule === 'press') S.emit('jet', {}); S.boosting = this.jets = !!(x & 4096); if (!k) S.flick = null; else if (S.flick?.i !== k - 1 && TUNE.flick[k - 1]) { S.flick = { i: k - 1, t: 0, T: TUNE.flick[k - 1].t, n: 1 }; S.emit('flick', { i: k - 1 }); } if (!u) S.super = null; else if (S.super?.i !== u - 1 && SUPERS[u - 1]) S.super = { i: u - 1, t: 0 }; S.od = m < 0 ? -m / 10 : 0; S.meter = m > 0 ? m / 100 : 0;
   }
   aim(age) {
     const t = age + this.late, m = this.mode; this.t.copy(this.p).addScaledVector(this.v, t); if (m === 'air') this.t.y = Math.max(this.p.y + this.v.y * t - TUNE.gAir * t * t / 2, M.ground(this.t.x, this.t.z, g).h);
@@ -67,6 +67,8 @@ export class Net {
 
   // ---- who is here ----
   /** Everyone with the lobby open or in a race, the one who joined first on top. */
+  /** Somebody in the room has a different version of the game, so they can't ride together. */
+  get mixed() { return !!this.room && this.room.peers().some(p => { const v = p.presence?.pk?.v; return p.kind !== 'agent' && !p.sameTab && typeof v === 'number' && v !== V; }); }
   members(kind = this.kind) {
     const L = []; if (!this.room) return L; const now = performance.now();
     for (const p of this.room.peers()) {

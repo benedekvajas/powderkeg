@@ -3,6 +3,7 @@ import * as M from './mountain.js';
 import * as C from './career.js';
 import { Match, LAUNCH } from './brown.js';
 import { HILL } from './tracks.js';
+import { TUNE } from './sim.js';
 import { clamp, wrapPi } from './util.js';
 
 const GRAB = /Indy|Mute|Method|Stalefish/, FLIP = /Kickflip|Heelflip|Impossible|Shove-it/i;
@@ -15,8 +16,8 @@ export const STEPS = [
   { id: 'grab', t: 'Grab the board', d: 'Jump, then hold {grabs} in the air. Let go before you land.', more: 'Tricks fill the Fuse, and the Fuse pays for speed and abilities. The same trick again gives less.', on: (T, e) => e.type === 'trick' && GRAB.test(e.name) ? 'ok' : e.type === 'crash' ? 'Let go of the board before you land' : '' },
   { id: 'flip', t: 'Flip tricks', d: 'Tap {drift} in the air. The board spins round under your feet.', table: [['{drift}', 'Kickflip'], ['{drift} + {right}', 'Heelflip'], ['{drift} + {up}', 'Impossible'], ['{drift} + {down}', 'Shove-it']], more: 'Hold {drift} longer and the board goes round again: double, triple. Different flips in one jump make a combo.', on: (T, e) => e.type === 'trick' && FLIP.test(e.name) ? 'ok' : e.type === 'crash' ? 'You landed before the board was back. Tap right after the jump' : e.type === 'landed' && e.air > 1.2 ? 'Tap {drift} while you are in the air' : '' },
   { id: 'combo', t: 'Two in one jump', d: 'Tap {drift} right after the jump, then hold {grabs} until just before you land.', more: 'Different tricks in one jump fill the Fuse much faster than one.', on: (T, e) => e.type === 'trick' && FLIP.test(e.name) && GRAB.test(e.name) ? 'ok' : e.type === 'trick' && FLIP.test(e.name) ? 'Flip done. Now grab as well, before you land' : e.type === 'trick' && GRAB.test(e.name) ? 'Grab done. Tap {drift} first, straight after the jump' : e.type === 'crash' ? 'Too late to land. Flip early, let go early' : '' },
-  { id: 'boost', t: 'Boost', d: 'Hold {boost}. It burns the Fuse for speed.', more: 'With a full Fuse, boost is free for a while.', fuse: .7, each: (T, dt) => (T.n.b = (T.n.b || 0) + (T.S.boosting ? dt : 0)) > 1.1 ? 'ok' : '' },
-  { id: 'use', t: 'Use an ability', d: 'The marker shows who your Snowball would hit. Throw it with {a1}.', more: 'The Fuse has three parts, and an ability costs one of them, only the Plunger costs two. In a match you carry up to two abilities, on {a1} and {a2}. Whoever gets hit is safe for eight seconds.', fuse: .4, ahead: 38, each: T => T.me.tally.hits > T.hits0 ? 'ok' : '', on: (T, e) => e.type === 'missed' ? 'It missed. Throw again when they are on the snow' : '' },
+  { id: 'boost', t: 'Boost', d: 'Press {boost} once. One of the three parts of the Fuse goes up in one hard push.', more: `Holding the button does nothing more, and the next boost needs ${Math.round(TUNE.jet.rest)} seconds. From a full Fuse it is a big boost, more than twice as long. It also gets you going again when a hit slows you down.`, fuse: .7, each: (T, dt) => (T.n.b = (T.n.b || 0) + (T.S.jet > 0 ? dt : 0)) > .9 ? 'ok' : '' },
+  { id: 'use', t: 'Use an ability', d: 'The marker shows who your Snowball would hit. Throw it with {a1}.', more: 'The Fuse has three parts, and an ability costs one of them, only the Plunger costs two. In a match you carry up to two abilities, on {a1} and {a2}. After you use one, its box counts down until you can use it again. Whoever gets hit is safe for eight seconds.', fuse: .4, ahead: 38, each: T => T.me.tally.hits > T.hits0 ? 'ok' : '', on: (T, e) => e.type === 'missed' ? 'It missed. Throw again when they are on the snow' : '' },
   { id: 'dodge', t: 'Get out of the way', d: 'Now {who} throws at you. When the red box appears, jump with {jump} or swerve hard just before it lands.', more: 'The red box always says what is coming, from whom, and how to get away. The bar in it shows how long you have.', ahead: -32, each: (T, dt) => T.attack(dt), on: (T, e) => e.type === 'dodged' ? 'ok' : e.type === 'hurt' ? 'Got you. Move when the bar in the red box is almost empty' : '' },
 ];
 
@@ -32,7 +33,7 @@ export class Tutor {
   /** Everybody is on the line. On a second try the card has been read. */
   ready() { this.dummy = this.g.racers[1]; this.dummy.wait = 1e9; this.dummy.bot.dare = 0; const s = this.say; this.arm(); if (this.tries) { this.card = false; this.say = s; } }
   /** A new step: its own counters, and a card that waits until it has been read. */
-  arm() { this.n = {}; this.fails = 0; this.need = this.step?.need || 0; this.hits0 = this.me.tally.hits; this.aim = 3; this.say = ''; this.air = null; this.wait = this.i ? 1.15 : 0; this.card = true; }
+  arm() { if (this.step?.fuse && this.S.meter < this.step.fuse) this.S.meter = this.step.fuse; this.n = {}; this.fails = 0; this.need = this.step?.need || 0; this.hits0 = this.me.tally.hits; this.aim = 3; this.say = ''; this.air = null; this.wait = this.i ? 1.15 : 0; this.card = true; }
   /** The card is up and time stands still. */
   show() { this.card = false; this.up = this.g.paused = true; this.g.ui.teachCard(this); }
   go() { this.up = false; this.held = true; this.g.brown.sq.held = true; this.g.paused = false; this.g.ui.hide(); this.g.ui.teach(this); }
@@ -69,11 +70,11 @@ export class Tutor {
     }
     const want = this.step?.ahead ?? 60, gap = D.sim.s - S.s; D.pace = clamp(.95 + (want - gap) * .012, .45, 1.5); D.wait = 1e9; D.sim.fuseCap = .3;
     if (Math.abs(want - gap) > 130 || want < 0 && gap > -12) this.put(D, S.s + (want < 0 ? want : 95));
-    if (S.hitCd > 2.5 && this.step?.id === 'dodge') S.hitCd = 2.5; if (this.step?.id === 'use' && D.sim.hitCd > 0 && this.me.tally.hits === this.hits0) D.sim.hitCd = 0;
+    if (S.hitCd > 2.5 && this.step?.id === 'dodge') S.hitCd = 2.5; if (this.step?.id === 'use' && D.sim.hitCd > 0 && this.me.tally.hits === this.hits0) { D.sim.hitCd = 0; this.me.cool[0] = Math.min(this.me.cool[0], 3); }
   }
   put(D, s) { const S = this.S; if (s < HILL.from + 4 || s > HILL.to + 90) return; D.sim.reset(s, clamp(S.p + (S.p > 0 ? -4 : 4), -9, 9), Math.max(18, S.speed)); D.pp.copy(D.sim.pos); D.pq.copy(D.sim.q); }
   /** The other rider throws a snowball every few seconds. */
-  attack(dt) { const g = this.g, S = this.S, D = this.dummy; if (S.hitCd > 0 || S.mode !== 'ground' || g.items.shots.length || (this.aim -= dt) > 0) return ''; const gap = S.s - D.sim.s; if (gap < 14 || gap > 90 || S.s > HILL.to - 90) return ''; this.aim = 3.2; D.sim.meter = 1; D.sim.fuseCap = 1; D.cd = 0; D.sim.oob = 0; g.items.use(D, 0); return ''; }
+  attack(dt) { const g = this.g, S = this.S, D = this.dummy; if (S.hitCd > 0 || S.mode !== 'ground' || g.items.shots.length || (this.aim -= dt) > 0) return ''; const gap = S.s - D.sim.s; if (gap < 14 || gap > 90 || S.s > HILL.to - 90) return ''; this.aim = 3.2; D.sim.meter = 1; D.sim.fuseCap = 1; D.cd = 0; D.cool = [0, 0]; D.sim.oob = 0; g.items.use(D, 0); return ''; }
   /** At the bottom it starts again at the top. */
   loop(S, D) {
     const g = this.g; if (S.s < HILL.to || S.mode !== 'ground' && S.s < HILL.to + 120) return; const c = S.combo, m = S.meter, od = S.od, gap = clamp(D.sim.s - S.s, -60, 90), v = Math.max(20, Math.min(30, S.speed));

@@ -13,6 +13,7 @@ export const COST = 1 / 3;                 // the Fuse has three parts. An abili
 export const POINTS = [10, 7, 5, 3, 2, 1]; // for each place. The last race counts double
 export const EACH = 2;                     // how many of each ability lie on the table between the races
 export const WAIT = 1;                     // seconds between two abilities
+export const COOL = 12;                    // seconds until the same ability can be used again
 
 /** What there is. d: what it does. up: what the upgrade adds. out: how to get away. hit: what the rider who was hit reads. trick: what it pays. need: when it can be used. */
 export const KIT = {
@@ -27,11 +28,11 @@ export const parts = (id, lv = 1) => (lv > 1 ? 1 : KIT[id].parts) || 1; // an up
 export const price = (id, lv) => parts(id, lv) * COST;
 /** The numbers behind it, for the plain and the upgraded version. Tuned with arena.mjs. */
 export const P = {
-  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1.7 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.9 }],
-  banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4, eat: 2 }],
+  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.3 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 3.4 }],
+  banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 3 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 3, eat: 2 }],
   plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }, { reach: 200, t: 3.4, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }],
-  loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.2 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.9 }],
-  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.4 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 4.5 }],
+  loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.6 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 2.4 }],
+  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 2.1 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 4.6 }],
 };
 /** Whoever is behind fills the Fuse faster: `more` on top of the usual at `far` metres behind the leader, nothing up to `near`. */
 export const CHASE = { near: 25, far: 250, more: 1 };
@@ -113,21 +114,21 @@ export class Brown extends Items {
   /** racers have kit: [{ id, lv }, or null]. me: the player on this machine. */
   constructor(racers, me, rnd = Math.random) {
     super(racers, me, rnd); hangKegs(M.course); this.spare = !!me; this.feed = []; this.most = 160;
-    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = r.rest = 0; r.human = r === me; r.wait = 3 + rnd() * 2; r.swings = 0; r.peels = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
+    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'press'; S.meter = 0; r.kit ||= [null, null]; r.cd = r.rest = 0; r.cool = [0, 0]; r.human = r === me; r.wait = 3 + rnd() * 2; r.swings = 0; r.peels = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
   }
-  /** How much of the bar is there: the Fuse, or what is left of a lit one. */
-  bar(S) { return S.od > 0 ? S.det > 0 ? 1 : S.od / TUNE.litTime : S.meter; }
+  /** How full the Fuse is. */
+  bar(S) { return S.meter; }
   goals(r, k) {
     if (!KIT[k.id].aim) return []; const q = P[k.id][k.lv - 1], L = this.ahead(r, q.reach || REACH), up = L.filter(x => x.sim.mode !== 'crash'); return (up.length ? up : L).slice(0, q.n || 1);
   }
-  /** What pressing the button would do: 'ready', or what is missing: 'empty', 'poor', 'wait', 'alone'. */
+  /** What pressing the button would do: 'ready', or what is missing: 'empty', 'cool' (its own pause is not over), 'poor', 'wait' (for the other one), 'alone'. */
   state(r, slot) {
-    const k = r.kit[slot]; if (!k) return 'empty'; if (this.bar(r.sim) < price(k.id, k.lv) - .001) return 'poor'; if (r.cd > 0) return 'wait'; if (KIT[k.id].aim && !this.goals(r, k).length) return 'alone'; return 'ready';
+    const k = r.kit[slot]; if (!k) return 'empty'; if (r.cool[slot] > 0) return 'cool'; if (this.bar(r.sim) < price(k.id, k.lv) - .001) return 'poor'; if (r.cd > 0) return 'wait'; if (KIT[k.id].aim && !this.goals(r, k).length) return 'alone'; return 'ready';
   }
   /** told: another player's rider did it, and this is who they aimed at. */
   use(r, slot, told = null) {
     const S = r.sim, k = told ? told.k : r.kit[slot]; if (!k) return false; const id = k.id, q = P[id][k.lv - 1];
-    if (!told) { if (S.oob > 0 || S.mode === 'crash' || r.done) return false; const st = this.state(r, slot); if (st !== 'ready') { S.emit('dry', { slot, st, id, lv: k?.lv }); return false; } if (S.od > 0) { if (!S.det) S.od = Math.max(.01, S.od - TUNE.litTime * price(id, k.lv)); } else S.meter = Math.max(0, S.meter - price(id, k.lv)); }
+    if (!told) { if (S.oob > 0 || S.mode === 'crash' || r.done) return false; const st = this.state(r, slot); if (st !== 'ready') { S.emit('dry', { slot, st, id, lv: k?.lv, left: r.cool[slot] }); return false; } S.meter = Math.max(0, S.meter - price(id, k.lv)); r.cool[slot] = COOL; }
     const to = told ? told.to : this.goals(r, k); r.cd = WAIT; r.wait = .8 + this.rnd() * 1.6; r.tally.used++; r.tally.by[id] = (r.tally.by[id] || 0) + 1; S.emit('useItem', { id, lv: k.lv, slot }); if (!told) this.onUse?.(r, k, to);
     if (id === 'ball') to.forEach((x, i) => { this.shoot(r, x, 'ball'); const b = this.shots.at(-1); b.T += i * .22; b.lv = k.lv; });
     if (id === 'banana') { r.peels = q.n; r.peelQ = q; r.drop = .1; if (q.eat && !r.net && S.oob <= 0) this.thank(r, q.eat); }
@@ -164,10 +165,17 @@ export class Brown extends Items {
 
   /** Computer riders wait for a sensible moment, share out their Fuse between boost and abilities, and don't gang up on the player. */
   think(r, dt) {
-    if (r.net || !r.bot) return; this.dodge(r); const S = r.sim, taste = r.taste ?? .65; if (!r.plan) r.plan = this.rnd() < taste ? 'use' : this.rnd() < .4 ? 'full' : 'boost'; r.bot.hoard = r.plan !== 'boost'; if (S.od > 0 && r.plan === 'full') r.plan = 'use'; if (r.plan === 'boost' && S.meter < .08) r.plan = null;
+    if (r.net || !r.bot) return; this.dodge(r); const S = r.sim, taste = r.taste ?? .65; if (!r.plan) r.plan = this.rnd() < taste ? 'use' : this.rnd() < .4 ? 'full' : 'boost'; this.dash(r, dt);
     if (r.done || (r.wait -= dt) > 0 || r.plan !== 'use' || S.mode === 'crash') return; r.wait = .25 + this.rnd() * (.9 - (r.bot.skill || .5) * .6);
-    const L = [0, 1].filter(i => this.state(r, i) === 'ready' && this.good(r, r.kit[i])); if (L.length) { r.full = 0; if (this.use(r, L[this.rnd() * L.length | 0])) r.plan = null; return; }
+    const L = [0, 1].filter(i => this.state(r, i) === 'ready' && this.good(r, r.kit[i])); if (L.length) { r.full = 0; if (this.use(r, L[this.rnd() * L.length | 0])) r.plan = null; return; } if (this.idle(r) && S.meter > .66) r.plan = 'boost'; // both take their pause, and there is Fuse to spare
     if (S.meter > .99 && (r.full = (r.full || 0) + r.wait) > 3) { r.full = 0; r.plan = 'boost'; } // nothing to throw at anybody, and a full Fuse takes no more
+  }
+  /** Nothing to use for another few seconds. */
+  idle(r) { return [0, 1].every(i => !r.kit[i] || r.cool[i] > 3); }
+  /** When a computer rider boosts: to get going again after a hit, and otherwise on a clear stretch. 'full' saves up for the big one. The better the rider, the less they waste it. */
+  dash(r, dt) {
+    const S = r.sim, k = r.bot.skill ?? .5, slow = S.heavy > .8 && S.meter > .33 && this.rnd() < dt * (.5 + 2 * k); if (r.done || S.jetCd > 0 || S.blind > 0 || S.loo > 0 || !(slow || r.plan === 'boost' || r.plan === 'full' && S.meter > .999)) return;
+    if (S.mode !== 'rail' && (S.mode !== 'ground' || Math.abs(S.input.steer) > (k > .5 ? .35 : .8) || S.deep > .5)) return; if (!slow && (this.rnd() > dt * 3 || k > .4 && S.mode === 'ground' && M.kickers.some(q => q.s + q.len > S.s && q.s + q.len < S.s + S.speed * 1.2 && Math.abs(q.p - S.p) < q.w / 2))) return; if (S.fire()) r.plan = null;
   }
   /** What a computer rider does about something that is coming: jump over it or swerve. The better the rider, the more often they see it and the better they time it. */
   dodge(r) {
@@ -196,7 +204,7 @@ export class Brown extends Items {
     for (const r of this.racers) { r.chase = r.done ? 0 : clamp((top - r.sim.s - CHASE.near) / (CHASE.far - CHASE.near)) * CHASE.more; r.sim.fillRate = 1 + r.chase; }
     for (const r of this.racers) { const S = r.sim; if (!(S.heavy > 0)) continue; S.heavy -= dt; if (r.net || S.mode === 'crash' || S.oob > 0) continue; if (S.mode === 'rail') S.railV = Math.min(S.railV, lerp(S.railV, S.heavyTop, WEIGH * dt)); else { const v = Math.hypot(S.vel.x, S.vel.z); if (v > S.heavyTop) { const k = 1 - WEIGH * dt * (1 - S.heavyTop / v); S.vel.x *= k; S.vel.z *= k; } } }
     for (const r of this.racers) {
-      const S = r.sim; r.cd -= dt; r.rest -= dt; for (const k of ['loo', 'smear', 'whirl', 'soot', 'snowed']) if (S[k] > 0) { const was = S[k]; S[k] = Math.max(0, was - dt); if (k === 'loo') { if (was > FLUSH && S.loo <= FLUSH) S.emit('flush'); if (!S.loo) S.emit('freed'); } }
+      const S = r.sim; r.cd -= dt; r.rest -= dt; for (const i of [0, 1]) if (r.cool[i] > 0 && (r.cool[i] -= dt) <= 0 && r.kit[i]) S.emit('cooled', { slot: i, id: r.kit[i].id }); for (const k of ['loo', 'smear', 'whirl', 'soot', 'snowed']) if (S[k] > 0) { const was = S[k]; S[k] = Math.max(0, was - dt); if (k === 'loo') { if (was > FLUSH && S.loo <= FLUSH) S.emit('flush'); if (!S.loo) S.emit('freed'); } }
       if (S.oob > 0) r.off = true; else if (r.off) { r.off = false; this.clean(S); S.whirl = S.soot = S.snowed = S.heavy = r.peels = r.swing = r.swings = 0; }
       if (r.peels > 0 && (r.drop -= dt) <= 0) { const q = r.peelQ, i = q.n - r.peels--; r.drop = q.gap; if (this.leave(r, 'peel', 1.6, (i % 2 ? 1 : -1) * Math.ceil(i / 2) * q.wide)) S.emit('peel'); }
       if (r.swing > 0) { r.swing -= dt; if (r.swing < .3 && !r.swung) { r.swung = true; let n = 0; for (const x of this.racers) if (x !== r && x.sim.pos.distanceTo(S.pos) < r.reach && (x.net || this.strike(x, r, 'salami'))) n++; S.emit('slap', { n }); } if (r.swing <= 0 && r.swings > 0) { r.swings--; S.shoveT = r.swing = .5; r.swung = false; } }
@@ -242,6 +250,6 @@ export class Brown extends Items {
   /** What the button of a slot would do right now, for the screen. */
   info(r, slot) {
     const k = r.kit[slot]; if (!k) return { st: 'empty' }; const st = this.state(r, slot), S = r.sim, to = st === 'ready' || st === 'poor' || st === 'wait' ? this.goals(r, k) : [], near = KIT[k.id].near ? this.racers.filter(x => x !== r && !x.done && x.sim.pos.distanceTo(S.pos) < P[k.id][k.lv - 1].R).length : -1;
-    return { st, k, to, near };
+    return { st, k, to, near, left: r.cool[slot] };
   }
 }

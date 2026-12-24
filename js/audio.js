@@ -68,14 +68,14 @@ export class Audio {
     if (!this.ready) return; const t = this.ctx.currentTime, set = (p, v, k = .06) => p.setTargetAtTime(v, t, k), sp = S ? S.speed : 0, fast = clamp(sp / 48), ground = S && S.mode === 'ground', air = S && S.mode === 'air';
     // Big air: the drums drop out and the music goes under water, then everything slams back on landing. A crash slows the tape.
     const big = air && S.airT > .35 && S.ttl > .22, down = S && S.mode === 'crash';
-    set(this.stems.drums.gain, big ? 0 : 1, big ? .1 : .008); set(this.lp.frequency, this.hold ? 420 : down ? 700 : big ? 1100 : 20000, big || down ? .12 : .025); set(this.stems.lit.gain, S && S.od > 0 ? 1 : 0, .15);
+    set(this.stems.drums.gain, big ? 0 : 1, big ? .1 : .008); set(this.lp.frequency, this.hold ? 420 : down ? 700 : big ? 1100 : 20000, big || down ? .12 : .025); set(this.stems.lit.gain, S && (S.od > 0 || S.rule === 'press' && (S.meter > .999 || S.jet > 0)) ? 1 : 0, .15);
     set(this.sendS.gain, tunnel ? .5 : 0, .15); set(this.sendM.gain, tunnel ? .22 : 0, .15); if (this.voice && down !== this.wasDown) { this.wasDown = down; for (const n of this.voice.src) n.playbackRate.setTargetAtTime(down ? .86 : 1, t, down ? .16 : .1); }
     const L = this.loops; if (!L) return; const edge = ground ? clamp((S.carve || 0) * .6 + (S.slide || 0) * .6 + (S.deep || 0) * .2) * clamp(sp / 14) : 0;
     set(L.glide.g.gain, ground ? .1 + .5 * fast : 0, .035); set(L.glide.s.playbackRate, .8 + fast * .5, .15); set(L.glide.f.frequency, 900 + 7000 * fast, .1);
     set(L.carve.g.gain, edge * .62, .03); set(L.carve.s.playbackRate, .86 + fast * .3, .1); set(L.carve.p.pan, S && ground ? clamp((S.lean || 0) * .35, -.4, .4) : 0, .08);
     set(L.wind.g.gain, fast * fast * (air ? 1 : .5), .12); set(L.wind.s.playbackRate, .75 + fast * .6, .2); set(L.grind.g.gain, S && S.mode === 'rail' ? .5 : 0, .012); set(L.grind.s.playbackRate, .88 + fast * .22, .1);
     set(L.crowd.g.gain, crowd * .55, .4); set(L.slide.g.gain, slide * 1.5, .2); set(L.fuse.g.gain, (this.hiss || 0) * .8, .05); set(L.fuse.s.playbackRate, .85 + (this.hiss || 0) * .5, .06);
-    const boost = !!(S && S.boosting && !down), rocket = S && S.rocket > 0; set(L.boost.g.gain, boost ? rocket ? .95 : .7 : 0, boost ? .07 : .1); if (boost !== this.boosting) { this.boosting = boost; if (!rocket && this.gap('boost', .22)) this.shot(boost ? 'boostOn' : 'boostOff', 1); }
+    const boost = !!(S && S.boosting && !down), rocket = S && (S.rocket > 0 || S.jet > 0); set(L.boost.g.gain, boost ? rocket ? .95 : .7 : 0, boost ? .07 : .1); if (boost !== this.boosting) { this.boosting = boost; if (!rocket && this.gap('boost', .22)) this.shot(boost ? 'boostOn' : 'boostOff', 1); }
   }
   gap(k, s) { const t = this.ctx.currentTime; if (t - (this.last[k] ?? -9) < s) return false; this.last[k] = t; return true; }
   /** Play one sound. rate moves its pitch, pan its side. */

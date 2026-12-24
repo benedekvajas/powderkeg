@@ -313,7 +313,7 @@ class Game {
       if (e.type === 'perfect') { A.fx('perfect'); this.ui.landed('Perfect pop'); this.fx.ringAt(S.pos); this.kick = 1; In.rumble(.2, .7, 90); } if (this.ev.type === 'school') this.learn(S, e);
       if (e.type === 'trick') { A.fx('trick', 1, 0, S.combo.items.length); if (!this.ev.brown || !TRICKS.has(e.name)) this.ui.landed(e.name, e.pts, this.ev.brown && !S.od ? `+${Math.max(1, Math.round(e.pts * Math.sqrt(e.mult) / 54))}% Fuse` : ''); if (e.pts >= 3000) A.fx('cheer'); } if (e.type === 'bank') { A.fx('bank', .6 + clamp(e.total / 20000)); if (!this.ev.brown) this.ui.bank(e); C.save.cash += 0; }
       if (e.type === 'overdrive') { A.fx('lit'); this.flash = .35; if (S.rule === 'burst') { this.kick = 1; A.fx('rocket'); this.ui.call('Burning', 'Tricks make it last longer', 'var(--lemon)'); } else this.ui.call('Fuse lit', this.ev.brown ? 'Boost is free until it burns out. Abilities still cost the same' : this.powers ? 'Your next ability is free, and stronger' : 'Boosting burns it faster. In the air, boost + grab does a signature trick', 'var(--lemon)'); In.rumble(.4, .8, 300); }
-      if (e.type === 'fuseReady') { A.fx('lit', .6); In.rumble(.2, .6, 200); this.ui.call('Fuse full', S.rule === 'burst' ? In.say('{boost} sets it off') : 'The next ability is the big one', 'var(--lemon)', 1); }
+      if (e.type === 'fuseReady') { A.fx('lit', .6); In.rumble(.2, .6, 200); if (S.rule === 'press' && this.fullFor === this.ev) this.ui.small('Fuse full'); else this.ui.call('Fuse full', S.rule === 'burst' ? In.say('{boost} sets it off') : S.rule === 'press' ? 'Your next boost is a big one' : 'The next ability is the big one', 'var(--lemon)', 1); this.fullFor = this.ev; }
       if (e.type === 'closeCall') { A.fx('whoosh'); In.rumble(0, .5, 80); }
       if (e.type === 'shockwave') { this.flash = .8; this.shake = 1.4; this.kick = 1; In.rumble(1, 1, 500); this.ui.call('Shockwave', '+5,000', 'var(--mint)'); }
       if (e.type === 'noroom') this.ui.call('Too low', 'Signature tricks need a second in the air');
@@ -492,7 +492,7 @@ class Game {
             const c = v.copy(lead.view || lead.sim.pos).sub(this.cam.position), t = w.copy(S.pos).sub(this.cam.position).dot(c) / Math.max(1, c.lengthSq()), side = w.addScaledVector(c, -t).length();
             r.see = damp(r.see ?? 1, t > 0 && t < .9 ? lerp(.12, 1, smooth(.7, 1.7, side)) : 1, 12, dt); if (r.ghost) r.see = Math.min(.55, r.see) * smooth(1.2, 5, S.pos.distanceTo(lead.sim.pos)); r.model.fade(r.see); if (this.q.lite && r.see < .5 && !r.ghost) nearby = false;
           }
-          r.model.group.visible = nearby; r.model.scarf.visible = nearby; if (nearby) { r.model.update(S, dt); r.model.setGlow(r.ghost ? '#2f9bff' : S.det > 0 ? '#19f0c8' : '#ff6a1f', r.ghost ? .9 : S.od > 0 ? .35 + .2 * Math.sin(this.time * 14) : 0); this.fx.updateRider(i, S, r.model, dt, r === lead); }
+          r.model.group.visible = nearby; r.model.scarf.visible = nearby; if (nearby) { r.model.update(S, dt); r.model.setGlow(r.ghost ? '#2f9bff' : S.det > 0 ? '#19f0c8' : '#ff6a1f', r.ghost ? .9 : S.od > 0 || S.rule === 'press' && S.meter > .999 ? .35 + .2 * Math.sin(this.time * 14) : 0); this.fx.updateRider(i, S, r.model, dt, r === lead); }
           r.view = r.view || new THREE.Vector3(); r.view.copy(S.pos); this.react(r, i); if (r === lead) this.camera(S, r.view, dt); S.pos.copy(r.keep); S.q.copy(pq);
         });
         const S = lead.sim; f = { s: S.s, pos: lead.view };

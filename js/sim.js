@@ -10,6 +10,9 @@ export const TUNE = {
   gGround: 18, gAir: 18,
   drag: .0047, tuckDrag: .0037, roll: .45, brake: 15,
   boostPush: 7.5, boostUse: .15,
+  // The Keg Run's boost: one press takes one of the Fuse's three parts and throws the rider forward: `kick` m/s at once, then a push of `a` for `t` seconds, `big` times as long from a full Fuse. After that nothing for `rest` seconds.
+  // soon: a press this many seconds too early still counts. trickle: how fast an empty Fuse comes back by itself, up to one part
+  jet: { kick: 6, a: 15, t: 1.1, big: 2.4, cap: 1.34, rest: 4.5, soon: .4, trickle: .015 },
   skate: 8.5, skateTop: 34,       // getting back up to speed after a corner or a fall, without any Fuse
   trickle: .055, trickleTo: .34,  // an empty Fuse comes back by itself, but only this far, per second
   carveFill: .022, driftFill: .1, // what riding corners well adds, per second
@@ -85,8 +88,8 @@ export class RiderSim {
     this.airRight = new Vector3(1, 0, 0);
     this.input = newInput(); this.events = []; this.power = 1; this.rnd = rng(Math.random() * 1e9 | 0); // its own dice, so a taped run can be ridden again
     // Set from outside. help: steering help, 0 to 1: turns the nose down the course and bends long jumps back over it. steers: the stick bends the flight in the air
-    this.rule = 'classic'; this.help = 1; this.steers = this.finale = this.free = this.flicks = false; // rule: 'classic' boosts while there is Fuse, 'powers' only burns it for abilities, 'burst' waits until it is full
-    this.passed = new Set(); this.wallT = 0; this.pinch = 0; this.wallHit = 0;
+    this.rule = 'classic'; this.help = 1; this.steers = this.finale = this.free = this.flicks = false; // rule: 'classic' boosts while there is Fuse, 'powers' only burns it for abilities, 'burst' waits until it is full, 'press' spends one part of it with every press
+    this.jet = this.jetT = this.jetCd = this.jetAsk = 0; this.passed = new Set(); this.wallT = 0; this.pinch = 0; this.wallHit = 0;
     this.reset(20, 0);
     this.score = 0; this.meter = 0; this.od = 0; this.charges = 0; this.det = 0; this.taken = new Set();
     this.short = false; this.shell = false; this.blast = false; this.ram = false; this.rocket = 0; this.wobble = 0; this.hitCd = 0; this.powerCd = 0; // used by the Short Fuse abilities
@@ -94,7 +97,7 @@ export class RiderSim {
     this.plain = this.soft = false; this.push = { t: 0, a: 0, cap: 1 }; this.held = 0; this.padHit = null; // item races: no tricks, no Fuse
     this.bestTrick = { name: '', pts: 0 }; this.bestAir = 0; this.topSpeed = 0; this.crashes = 0; this.maxCombo = 0;
   }
-  reset(s, p, speed = 0) { this.kegs = null;
+  reset(s, p, speed = 0) { this.kegs = null; this.jet = this.jetAsk = 0;
     M.toWorld(s, p, this.pos); this.pos.y = M.terrain(s, p);
     const h = M.headAt(s); this.f.set(Math.sin(h), 0, -Math.cos(h));
     M.normalAt(this.pos.x, this.pos.z, null, this.n);
@@ -154,7 +157,7 @@ export class RiderSim {
       this.od -= dt * (this.rule === 'burst' ? (this.mode === 'air' || this.mode === 'rail' ? .5 : 1) : this.boosting && this.rocket <= 0 ? TUNE.litBoost : 1);
       if (this.od <= 0) { this.od = 0; this.blast = false; this.meter = this.rule === 'burst' ? 0 : this.short ? 1 / 3 : .3; this.emit('odEnd'); }
     } else if (this.rule === 'burst' && this.meter >= 1 && I.boost && !this.heldBoost && !I.grabs && this.mode !== 'crash' && this.oob <= 0) { this.od = TUNE.burstTime; this.meter = 0; this.emit('overdrive'); }
-    this.heldBoost = I.boost;
+    if (this.rule === 'press') this.asked(dt, I.boost && !this.heldBoost); this.heldBoost = I.boost;
     if (this.oob > 0) { this.oob -= dt; this.vel.y -= TUNE.gAir * dt; this.pos.addScaledVector(this.vel, dt); if (this.oob <= 0) { if (this.clear && !this.clear(this.spot().s)) { this.oob = .1; this.vel.set(0, 0, 0); } else this.respawn(); } return; }
     if (I.reset && this.mode !== 'crash') { I.reset = false; this.fall('Reset'); return; }
     // A direction held since before the jump (tucking, carving) must be let go before it spins or flips the rider
@@ -176,10 +179,10 @@ export class RiderSim {
     else if (this.mode === 'rail') this.grind(dt, I);
     else this.tumble(dt, I);
     if (this.plain && this.mode === 'air') this.plainAir(dt, I.steer);
-    if (this.rocket > 0) this.burn(dt); if (this.strip > 0) this.strip -= dt; if (this.push.t > 0) this.shoved(dt); if (M.pads.length) this.onPad(); if (M.course.tubes) this.inTube();
+    if (this.rocket > 0) this.burn(dt); if (this.strip > 0) this.strip -= dt; if (this.push.t > 0) this.shoved(dt); if (this.jet > 0) this.thrust(dt); if (M.pads.length) this.onPad(); if (M.course.tubes) this.inTube();
     if (this.od <= 0 && !this.boosting && this.mode !== 'crash' && !this.plain) {
       // Nobody has to crawl home with an empty Fuse: a little comes back by itself, more from corners ridden well
-      const to = Math.min(this.short ? .2 : TUNE.trickleTo, this.fuseCap || 1); if (this.meter < to) this.meter = Math.min(to, this.meter + TUNE.trickle * dt);
+      const to = Math.min(this.short ? .2 : TUNE.trickleTo, this.fuseCap || 1); if (this.meter < to) this.meter = Math.min(to, this.meter + (this.rule === 'press' ? TUNE.jet.trickle : TUNE.trickle) * dt);
       if (this.mode === 'ground') this.fill((this.carve ** 2 * (1 - this.slide) * TUNE.carveFill + (this.driftT > .2 ? TUNE.driftFill * (this.rule === 'burst' ? 1.9 : 1) : 0)) * dt);
     }
     if (this.free) { const h = Math.hypot(this.vel.x, this.vel.z), F = TUNE.free; if (h > F.max) { const k = F.max / h; this.vel.x *= k; this.vel.z *= k; } if (this.vel.y > F.lift) this.vel.y = F.lift; this.railV = Math.min(this.railV || 0, F.max); }
@@ -351,6 +354,21 @@ export class RiderSim {
     const P = this.push; P.t -= dt; if (this.mode === 'crash') { P.t = 0; return; } if (this.mode === 'rail') { this.railV += P.a * .7 * dt; return; }
     if (this.mode === 'ground') v2.copy(this.f); else v2.set(this.vel.x, 0, this.vel.z).normalize(); this.vel.addScaledVector(v2, P.a * dt);
   }
+  /** The boost button in the Keg Run. tap: it was pressed just now. A press in the air waits for the landing, one just before the pause is over waits for that. */
+  asked(dt, tap) {
+    const J = TUNE.jet; this.jetCd = Math.max(0, this.jetCd - dt); if (this.mode === 'crash' || this.oob > 0 || this.plain) { this.jetAsk = 0; return; } const air = this.mode === 'air';
+    if (tap) { this.jetAsk = air ? 9 : J.soon; if (air) this.emit('jetSoon'); } if (!(this.jetAsk > 0) || air) return;
+    if (this.jetCd <= 0) { this.jetAsk = 0; if (!this.fire()) this.emit('jetNo', { why: 'poor' }); return; } if (this.jetAsk > J.soon) this.jetAsk = J.soon;
+    if ((this.jetAsk -= dt) <= 0) this.emit('jetNo', { why: 'wait' });
+  }
+  /** One part of the Fuse goes up in one push. It also gets a rider going again who is weighed down. */
+  fire() {
+    const J = TUNE.jet; if (this.meter < 1 / 3 - 1e-6 || this.jetCd > 0) return false; const big = this.meter > 1 - 1e-6; this.meter = Math.max(0, this.meter - 1 / 3); this.jet = this.jetT = J.t * (big ? J.big : 1); this.jetCd = this.jet + J.rest; const freed = this.heavy > .3; this.heavy = 0; this.boosting = true;
+    if (this.mode === 'rail') this.railV += J.kick; else this.vel.addScaledVector(this.f, J.kick); this.emit('jet', { big, freed }); return true;
+  }
+  thrust(dt) {
+    this.jet -= dt; if (this.mode === 'crash') { this.jet = 0; return; } this.boosting = true; const a = TUNE.jet.a * dt; if (this.mode === 'rail') this.railV += a * .7; else if (this.mode === 'ground') this.vel.addScaledVector(this.f, a); // nothing to push against in the air: the flight stays the one the kegs show
+  }
   /** Boost pads on the snow. */
   onPad() {
     if (this.mode !== 'ground') return; const q = M.pads.find(q => this.s > q.s && this.s < q.s + 8 && Math.abs(this.p - q.p) < q.w / 2 + .5);
@@ -402,7 +420,7 @@ export class RiderSim {
     const perfect = !I.jump && h.ramp && h.t < .11 && h.c > .5, k = Math.min(1, h.c * 1.4); this.vel.y += this.popFor(h.c) * (I.jump ? .55 : perfect ? 1.14 : .92); if (perfect) this.nailed();
     this.wSpin += h.s * (TUNE.spinTop * .6 + this.stats.spin * .3) * k; this.wFlip += h.f * (2 + this.stats.spin * .2) * k; this.pred(); this.hop = h.ramp ? 0 : this.small(this.ttl); this.hangArc(h.t); this.emit('takeoff', { t: this.ttl, charge: h.c });
   }
-  over(v) { const o = v - TUNE.softCap * Math.max(1, this.power) * (this.gearTop || 1) * (this.rule === 'powers' ? TUNE.powerTop : 1) * (this.push.t > 0 ? this.push.cap : this.rocket > 0 ? TUNE.rocketCap : this.burning ? TUNE.burstCap : this.strip > 0 ? 1.2 : this.boosting ? 1.1 : 1); return o > 0 ? Math.min(30, TUNE.capDrag * o * o + o * .25) : 0; }
+  over(v) { const o = v - TUNE.softCap * Math.max(1, this.power) * (this.gearTop || 1) * (this.rule === 'powers' ? TUNE.powerTop : 1) * (this.push.t > 0 || this.jet > 0 ? Math.max(this.push.t > 0 ? this.push.cap : 1, this.jet > 0 ? TUNE.jet.cap : 1) : this.rocket > 0 ? TUNE.rocketCap : this.burning ? TUNE.burstCap : this.strip > 0 ? 1.2 : this.boosting ? 1.1 : 1); return o > 0 ? Math.min(30, TUNE.capDrag * o * o + o * .25) : 0; }
   /** Leaning into a turn over a bump is no spin yet. Whoever loads a jump and holds the stick means it. */
   hold(I, lip) { if (this.fresh) return; this.oldS = lip && Math.abs(I.steer) > .2 ? Math.sign(I.steer) : 0; this.oldF = Math.abs(I.pitch) > .2 ? Math.sign(I.pitch) : 0; }
   endPress() {
@@ -472,7 +490,7 @@ export class RiderSim {
     }
     this.grabNow = this.super || this.flick ? 0 : I.grabs;
     if (this.grabNow) {
-      this.grabTime += dt; this.grabName = this.nameGrab(I.grabs); if (I.boost) this.tweak += dt;
+      this.grabTime += dt; this.grabName = this.nameGrab(I.grabs); if (I.boost && this.rule !== 'press') this.tweak += dt;
     }
 
     // Rotation. Letting go near the snow lets the rider spot the landing.

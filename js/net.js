@@ -42,7 +42,7 @@ export class Puppet {
 }
 
 export class Net {
-  constructor(game) { this.direct = document.querySelector('meta[name="powderkeg:direct"]'); this.g = game; this.kind = 'items'; this.crew = new Crew(this); this.room = null; this.why = ''; this.here = false; this.race = null; this.track = TRACKS[0].id; this.lag = {}; this.heard = {}; this.seen = {}; this.acts = []; this.n = 0; this.last = 0; this.key = ''; }
+  constructor(game) { this.direct = document.querySelector('meta[name="powderkeg:direct"]'); this.g = game; this.kind = 'items'; this.crew = new Crew(this); this.room = null; this.why = ''; this.here = false; this.race = null; this.track = TRACKS[0].id; this.lag = {}; this.quick = {}; this.heard = {}; this.seen = {}; this.acts = []; this.n = 0; this.last = 0; this.key = ''; }
   /** Is there anybody to connect to? Only the online copy, opened by someone signed in, has a room. */
   async connect() {
     if (this.room) return true; if (this.direct) return this.joining ||= this.connectDirect().finally(() => { this.joining = null; }); if (typeof window.claude?.use !== 'function') { this.why = 'offline'; return false; }
@@ -52,12 +52,12 @@ export class Net {
   /** The website version has no host page that connects people, so players meet by room code. */
   async connectDirect() {
     if (location.protocol === 'file:') { this.why = 'offline'; return false; }
-    try { await this.closing; const D = this.D ||= await import('./direct.js'), code = this.code = D.cleanCode(this.code).length === 6 ? this.code : D.newCode(); this.trouble = ''; this.lag = {}; this.heard = {};
+    try { await this.closing; const D = this.D ||= await import('./direct.js'), code = this.code = D.cleanCode(this.code).length === 6 ? this.code : D.newCode(); this.trouble = ''; this.lag = {}; this.quick = {}; this.heard = {};
       const room = await D.openRoom(code, this.direct.content, c => { if (c === 'relay-failed' || c === 'peer-connect-failed' || c === 'room-full') this.trouble = c; }); if (this.code !== code || this.room) { room.close(); return !!this.room; } this.room = room; return true;
     } catch (e) { console.warn(e); this.why = 'refused'; return false; }
   }
   /** Opened through an invitation link (…#room=ABC234, or #items=ABC234 for the item race): straight to that room, unless a race is on. */
-  invited() { const m = this.direct && /^#(room|items)=([A-Za-z0-9]{6})$/.exec(location.hash); if (!m) return; const code = m[2].toUpperCase(); if (this.g.state === 'play') return; const kind = m[1] === 'room' ? 'brown' : 'items'; if (kind !== this.kind && this.here) this.leave(); this.kind = kind; if (this.room && this.code === code && this.here) return; if (this.room) this.move(code).then(() => this.g.ui.lobby()); else { this.code = code; this.g.ui.lobby(); } }
+  invited() { const m = this.direct && /^#(room|items)=([A-Za-z0-9]{6})$/.exec(location.hash); if (!m) return; const code = m[2].toUpperCase(); if (this.g.state === 'play') return; const kind = m[1] === 'room' ? 'brown' : 'items'; if (kind !== this.kind && this.here) this.leave(); this.kind = kind; if (this.room && this.code === code && this.here) return; const go = () => kind === 'brown' ? this.g.ui.brFriends() : this.g.ui.lobby(); if (this.room) this.move(code).then(go); else { this.code = code; go(); } }
   get hash() { return (this.kind === 'brown' ? '#room=' : '#items=') + this.code; }
   get link() { return location.href.split('#')[0] + this.hash; }
   /** Leave this room and go to another one. */
@@ -109,19 +109,19 @@ export class Net {
   /** Called every frame. */
   update() {
     if (!this.room || !this.here) return; const now = performance.now(), L = this.members(), me = this.myId; if (!document.hidden) this.seenAt = now; const hid = now - (this.seenAt || now) > 1200, away = this.last && now - this.last > 4000 || this.hid && !hid; this.hid = hid; this.last = now; const by = Object.fromEntries(L.map(m => [m.id, m]));
-    for (const m of L) if (m.h.fresh && !m.me) { m.h.fresh = false; const e = m.d.e?.[me]; if (Array.isArray(e)) { const d = (now - num(e[0]) - num(e[1], 0, 1e5)) / 2; if (d >= 0 && d < 3000) this.lag[m.id] = this.lag[m.id] ? this.lag[m.id] + (d - this.lag[m.id]) * (d < this.lag[m.id] ? .3 : .06) : d; } if (this.race && this.ok && m.d.in === this.race.id) this.listen(m); }
+    for (const m of L) if (m.h.fresh && !m.me) { m.h.fresh = false; const e = m.d.e?.[me]; if (Array.isArray(e)) { const d = (now - num(e[0]) - num(e[1], 0, 1e5)) / 2; if (d >= 0 && d < 3000) { const q = this.quick[m.id] ||= []; q.push(d); if (q.length > 24) q.shift(); } if (d >= 0 && d < 3000) this.lag[m.id] = this.lag[m.id] ? this.lag[m.id] + (d - this.lag[m.id]) * (d < this.lag[m.id] ? .3 : .06) : d; } if (this.race && this.ok && m.d.in === this.race.id) this.listen(m); }
     if (this.kind === 'brown') this.crew.update(L, by, me); if (!this.race) { const h = this.kind === 'items' && L[0], o = h && !h.me && Net.read(h.d.race); if (o && o.id !== this.lastRace && h.d.in === o.id && h.d.go !== o.id && o.seats.some(s => s.p === me)) this.join(o); }
     else if (this.ok) this.run(L, by, me, away);
     // Send: often in a race, now and then in the lobby
     const lobby = JSON.stringify([this.name, this.rider, this.track, this.race?.id, this.ok, this.go, hid, this.crew.key]); if (now - (this.sent || 0) < (this.race && this.ok ? SEND - 4 : lobby !== this.key ? 0 : 400)) return; this.sent = now; this.key = lobby;
     const e = {}; for (const m of L) if (!m.me && m.h.t > 0) e[m.id] = [m.h.t, Math.round(now - m.h.at)];
-    const o = { v: V, m: this.kind, hid: hid ? 1 : 0, j: this.j, n: this.name, r: this.rider, k: this.track, t: Math.round(now), e, in: this.race?.id || null, ok: this.ok, race: this.offer || null, go: this.go || null, ...(this.kind === 'brown' ? this.crew.share() : {}) }; if (this.race && this.ok) { o.R = this.R.map((r, i) => r.net ? null : this.pack(r, i)).filter(Boolean); o.A = this.acts; }
+    const o = { v: V, m: this.kind, hid: hid ? 1 : 0, j: this.j, n: this.name, r: this.rider, k: this.track, t: Math.round(now), e, in: this.race?.id || null, ok: this.ok, race: this.offer || null, go: this.go || null, gs: this.go && this.goT ? Math.round(now - this.goT) : 0, ...(this.kind === 'brown' ? this.crew.share() : {}) }; if (this.race && this.ok) { o.R = this.R.map((r, i) => r.net ? null : this.pack(r, i)).filter(Boolean); o.A = this.acts; }
     this.room.presence({ pk: o }).catch(() => {});
   }
   run(L, by, me, away) {
     const g = this.g, S = this.race.seats, host = S.find(s => s.p && this.alive(by[s.p]))?.p; this.host = host;
     // Whoever is first on the list says go, once everyone has loaded
-    if (g.hold) { const h = by[host]; if (host === me && (S.every(s => !s.p || !(this.race.brown ? this.crew.here(by[s.p]) && !by[s.p].d.hid : this.alive(by[s.p])) || by[s.p].d.ok && by[s.p].d.in === this.race.id || s.p === me) && performance.now() - this.started > 1500 || performance.now() - this.started > 25000)) this.go = this.race.id; if (this.go === this.race.id || h?.d.go === this.race.id) { g.hold = false; g.go(host === me ? 0 : this.delay(host) / 1000); } }
+    if (g.hold) { const h = by[host]; if (host === me && (S.every(s => !s.p || !(this.race.brown ? this.crew.here(by[s.p]) && !by[s.p].d.hid : this.alive(by[s.p])) || by[s.p].d.ok && by[s.p].d.in === this.race.id || s.p === me) && performance.now() - this.started > 1500 || performance.now() - this.started > 25000)) { this.go = this.race.id; this.goT = performance.now(); } if (this.go === this.race.id || h?.d.go === this.race.id) { g.hold = false; g.go(host === me ? 0 : ((this.quick[host] ? Math.min(...this.quick[host]) : 0) + Math.min(3000, num(h?.d.gs, 0, 1e7)) + performance.now() - (h?.h.at || performance.now())) / 1000); } }
     S.forEach((s, i) => {
       const r = this.R[i]; if (r === g.me) { if (away && !g.finished) this.catchUp(L, i); return; }
       // a player who has not loaded yet only counts as gone after the wait at the start

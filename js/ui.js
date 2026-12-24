@@ -42,20 +42,26 @@ function burntEdge() {
 const ropeX = (y, H) => 34 + Math.sin(y / H * 6 + .4) * 7 - Math.pow(y / H, 3) * 26;
 /** The title, painted as orange letters with snow on top. */
 const LOGO = `<svg id="logo" viewBox="0 0 600 330" role="img" aria-label="Powderkeg"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="#ffcf33"/><stop offset="1" stop-color="#ff6a1f"/></linearGradient><clipPath id="cap1"><path d="M0 0H600V48Q585 66 568 50T532 62T500 48T468 70T430 52T395 60T360 46T322 68T288 50T250 58T214 46T178 66T140 50T104 62T70 48T30 64T0 50Z"/></clipPath><clipPath id="cap2"><path d="M0 150H600V204Q585 222 568 206T532 218T500 204T468 226T430 208T395 216T360 202T322 224T288 206T250 214T214 202T178 222T140 206T104 218T70 204T30 220T0 206Z"/></clipPath></defs><g transform="skewX(-9) rotate(-4 300 160) translate(50 12)" font-family="Dela Gothic One,Impact,sans-serif" font-size="146" letter-spacing="-5">${[['POWDER', 126, 1, 126], ['KEG', 280, 2, 150]].map(([t, y, n, s]) => `<g font-size="${s}"><text x="10" y="${y + 13}" fill="#0b0e1a" stroke="#0b0e1a" stroke-width="22" stroke-linejoin="round" textLength="${n === 1 ? 530 : 330}" lengthAdjust="spacingAndGlyphs">${t}</text><text x="7" y="${y + 9}" fill="#e23c12" stroke="#e23c12" stroke-width="8" textLength="${n === 1 ? 530 : 330}" lengthAdjust="spacingAndGlyphs">${t}</text><text x="0" y="${y}" fill="url(#lg)" textLength="${n === 1 ? 530 : 330}" lengthAdjust="spacingAndGlyphs">${t}</text><text x="0" y="${y}" clip-path="url(#cap${n})" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round" textLength="${n === 1 ? 530 : 330}" lengthAdjust="spacingAndGlyphs">${t}</text></g>`).join('')}</g></svg>`;
+/** Screens of a match between the races. They have no way back, only out. */
+const BETWEEN = new Set(['deal', 'points', 'draft', 'brWait']);
 export class UI {
   constructor(game) {
     ui.addEventListener('focusin', e => { this.aim(e.target); this.rope(); if (this.screen === 'options') this.optInfo(e.target); });
     this.g = game; this.screen = ''; this.back = null;
-    ui.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; this.g.audio.start(); this.g.audio.fx('ok'); this.act(b); });
-    ui.addEventListener('mousemove', e => { const b = e.target.closest('button'); if (b && !b.disabled && document.activeElement !== b) b.focus({ preventScroll: true }); });
+    for (const el of [ui, $('#ask')]) {
+      el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; this.g.audio.start(); this.g.audio.fx('ok'); this.act(b); });
+      el.addEventListener('mousemove', e => { const b = e.target.closest('button'); if (b && !b.disabled && document.activeElement !== b) b.focus({ preventScroll: true }); });
+    }
+    const mb = $('#menubtn'); mb.addEventListener('pointerdown', e => e.preventDefault()); mb.addEventListener('click', () => { if (!this.screen) this.g.pause(true); }); // a click must not leave the button focused, or the jump key would press it again
     burntEdge(); addEventListener('resize', () => { this.ropeH = 0; this.rope(); }); onMenu(k => this.key(k));
   }
   key(k) {
-    const g = this.g;
-    if (!this.screen) { if (k === 'pause' || k === 'back') g.pause(true); return; } // 'cancel' is the pad's circle: an ability while riding, back in menus
+    const g = this.g, A = $('#ask'), ask = !A.hidden;
+    if (!ask && !this.screen) { if (k === 'pause' || k === 'back') g.pause(true); return; } // 'cancel' is the pad's circle: an ability while riding, back in menus
     if (k === 'cancel') k = 'back';
-    if (k === 'pause') { if (this.screen === 'pause') g.pause(false); return; }
-    const all = [...ui.querySelectorAll('button:not(:disabled)')], cur = document.activeElement; if (k === 'back') { if (this.back) { g.audio.fx('back'); this.back(); } return; }
+    if (ask && (k === 'pause' || k === 'back')) { g.audio.fx('back'); this.stay(); return; }
+    if (k === 'pause') { if (this.screen === 'pause') g.pause(false); else if (this.screen === 'teach') g.pause(true); else if (BETWEEN.has(this.screen)) this.askLeave(); return; }
+    const all = [...(ask ? A : ui).querySelectorAll('button:not(:disabled)')], cur = document.activeElement; if (k === 'back') { if (this.back) { g.audio.fx('back'); this.back(); } else if (BETWEEN.has(this.screen)) this.askLeave(); return; }
     if (k === 'prev' || k === 'next') { if (this.screen === 'options') this.optTurn(k === 'next' ? 1 : -1); return; }
     if (!all.includes(cur)) { all[0]?.focus(); return; }
     if (this.screen === 'options' && (k === 'left' || k === 'right')) { this.optStep(k === 'left' ? -1 : 1); return; }
@@ -64,16 +70,25 @@ export class UI {
     for (const b of all) { if (b === cur) continue; const r = b.getBoundingClientRect(), dx = clamp(x, r.left, r.right) - x, dy = clamp(y, r.top, r.bottom) - y, X = r.left + r.width / 2 - x, Z = r.top + r.height / 2 - y; const ok = k === 'up' ? Z < -4 && dy < -1 : k === 'down' ? Z > 4 && dy > 1 : k === 'left' ? X < -4 && dx < -1 : X > 4 && dx > 1; if (!ok) continue; const v = k === 'up' || k === 'down'; const d = (v ? Math.abs(dy) : Math.abs(dx)) + (v ? Math.abs(dx) : Math.abs(dy)) * 2.5 + Math.hypot(X, Z) * .05; if (d < bd) { bd = d; best = b; } }
     if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); g.audio.fx('move'); }
   }
-  show(name, html, back = null, focus) { $('#lost').className = $('#intro').className = ''; this.screen = name; this.back = back; ui.innerHTML = html; ui.scrollTop = 0; const f = focus ? ui.querySelector(focus) : ui.querySelector('[autofocus]') || ui.querySelector('button:not(:disabled)'); f?.focus({ preventScroll: true }); $('#hud').hidden = name !== '' && name !== 'pause'; ui.querySelectorAll('.menu button').forEach((b, i) => b.style.setProperty('--i', i)); this.rope(); }
+  show(name, html, back = null, focus) { $('#lost').className = $('#intro').className = ''; this.screen = name; this.back = back; ui.innerHTML = html; ui.scrollTop = 0; const f = focus ? ui.querySelector(focus) : ui.querySelector('[autofocus]') || ui.querySelector('button:not(:disabled):not(.leave)'); if ($('#ask').hidden) f?.focus({ preventScroll: true }); $('#hud').hidden = name !== '' && name !== 'pause'; ui.querySelectorAll('.menu button').forEach((b, i) => b.style.setProperty('--i', i)); this.rope(); }
   /** The fuse along the left burns down to whatever is highlighted. */
   rope() {
     const e = $('#rope'), on = /^(title|free|options|pause|giveUp|graduate)$/.test(this.screen) && innerWidth > 820; if (e.hidden === on) e.hidden = !on; if (!on) return; const H = innerHeight;
     if (this.ropeH !== H) { this.ropeH = H; let d = `M74 ${H * .16}Q${ropeX(0, H) + 4} ${H * .15} ${ropeX(H * .24, H)} ${H * .24}`; for (let y = H * .24 + 20; y < H + 20; y += 20) d += `L${ropeX(y, H).toFixed(1)} ${y}`; const L = (c, w, x = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" ${x}/>`; e.innerHTML = `<svg width="74" height="${H}">${L('#17130f', 13)}${L('#4b4238', 8, 'stroke-dasharray="7 3"')}</svg><svg class="un" width="74" height="${H}">${L('#6d5f45', 13)}${L('#efe3c2', 9.5)}${L('#a8966c', 9.5, 'stroke-dasharray="2.500 5.500"')}</svg><b>${[0, 47, 100, 160, 215, 290, 330].map((a, i) => `<i style="--a:${a}deg;animation-delay:${-i * .07}s"></i>`).join('')}</b>`; }
     const f = document.activeElement, r = ui.contains(f) && f.getBoundingClientRect(), y = r ? clamp(r.top + r.height / 2, H * .24, H - 30) : H * .5; e.children[1].style.clipPath = `inset(${y}px -40px 0 -40px)`; e.children[2].style.transform = `translate(${ropeX(y, H)}px,${y}px)`;
   }
-  hide() { this.screen = ''; this.back = null; ui.innerHTML = ''; this.rope(); $('#hud').hidden = false; $('#view').focus({ preventScroll: true }); }
+  hide() { $('#ask').hidden = true; this.screen = ''; this.back = null; ui.innerHTML = ''; this.rope(); $('#hud').hidden = false; $('#view').focus({ preventScroll: true }); }
   act(b) { const [f, a] = (b.dataset.a || '').split(':'); if (this[f]) this[f](a, b); else if (this.g[f]) this.g[f](a); }
 
+  /** Out of a match from a screen between the races, where time cannot stand still for a menu: one question, on top of whatever is there. */
+  askLeave() {
+    if (this.g.brown.m?.over && this.screen === 'points') return this.toMain(); const A = $('#ask'); if (!A.hidden) return;
+    A.innerHTML = `<section class="over"><h2>Leave this match?</h2><p class="big">${this.leaving()}</p><div class="menu"><button data-a="stay">Keep playing</button><button data-a="toMain">Leave to the main menu</button></div></section>`; A.hidden = false; A.querySelector('button').focus({ preventScroll: true });
+  }
+  /** What leaving a match means. */
+  leaving() { return this.g.net.crew.s ? 'Your friends ride on, and a computer rider takes your place.' : 'The match ends here and is not kept.'; }
+  stay() { $('#ask').hidden = true; (ui.querySelector('[autofocus]:not(:disabled)') || ui.querySelector('button:not(:disabled):not(.leave)'))?.focus({ preventScroll: true }); }
+  toMain() { $('#ask').hidden = $('#touch').hidden = $('#school').hidden = true; clearTimeout(this.brT); this.title(); }
   title() {
     this.g.net.leave(); this.g.attract(); const n = C.medalCount();
     this.show('title', `<section class="title"><h1 style="margin:0">${LOGO}</h1><div class="menu"><button data-a="brown" class="main" autofocus>The Keg Run<small>Three races, tricks, bananas and one Portaloo too many. Alone or with friends</small></button><button data-a="lab">Experimental</button><button data-a="riders">Riders</button><button data-a="options:x">Options</button></div>${this.slow()}</section>`);
@@ -244,7 +259,7 @@ export class UI {
   }
   howSet(k) { this.howTab = k === 'keys' ? 'keys' : 'pad'; if (k !== 'keys') { C.save.opt.pad = prompts.pad = k; C.store(); } this.how(); $('#h-' + k)?.focus(); }
   leaveHow() { const from = this.howFrom, o = from === 'options'; this.howFrom = null; if (o) this.options(); else if (this.g.ev && this.g.state === 'play') this.pauseMenu(); else if (from === 'lab') this.lab(); else this.title(); }
-  pauseMenu() { this.show('pause', `<section class="over"><h2>${this.g.ev?.net ? 'The race goes on' : 'Paused'}</h2><div class="menu"><button data-a="pause" autofocus>Keep riding</button>${this.g.ev?.run || this.g.ev?.net || this.g.ev?.brown ? '' : '<button data-a="retry">Start over</button>'}<button data-a="${this.g.ev?.brown ? 'brownHow:pause' : 'how'}">${this.g.ev?.brown ? 'Controls and rules' : 'Controls and combos'}</button><button data-a="options:x">Options</button><button data-a="${this.g.ev?.run ? 'giveUp' : 'quit'}">${this.g.ev?.run ? 'Give up this race: costs a life' : this.g.ev?.type === 'free' || this.g.ev?.type === 'school' ? 'Leave' : this.g.ev?.tutor ? 'Leave the tutorial' : this.g.ev?.brown ? 'Leave this match' : 'Leave this event'}</button></div></section>`, () => this.g.pause(false)); }
+  pauseMenu() { this.show('pause', `<section class="over"><h2>${this.g.ev?.net ? 'The race goes on' : 'Paused'}</h2><div class="menu"><button data-a="pause" autofocus>Keep riding</button>${this.g.ev?.run || this.g.ev?.net || this.g.ev?.brown ? '' : '<button data-a="retry">Start over</button>'}<button data-a="${this.g.ev?.brown ? 'brownHow:pause' : 'how'}">${this.g.ev?.brown ? 'Controls and rules' : 'Controls and combos'}</button><button data-a="options:x">Options</button>${this.g.ev?.run ? '<button data-a="giveUp">Give up this race: costs a life</button>' : `${this.g.ev?.brown || this.g.ev?.type === 'free' || this.g.ev?.type === 'school' ? '' : '<button data-a="quit">Leave this event</button>'}<button data-a="toMain">Leave to the main menu${this.g.ev?.brown ? `<small>${this.g.ev.tutor ? 'You can start the tutorial again whenever you like.' : this.leaving()}</small>` : ''}</button>`}</div></section>`, () => this.g.pause(false)); }
   /** Leaving a run's race costs a life, so ask first. */
   giveUp() {
     const n = this.g.run.d.lives; this.show('giveUp', `<section class="over"><h2>Give up this race?</h2>${this.lives(n, 1)}<p class="big">${n > 1 ? `It costs one of your ${n === 2 ? 'two' : 'three'} lives. You can ride the same race again.` : 'This is your last life. The run ends here.'}</p><div class="menu"><button data-a="pause" autofocus>Keep riding</button><button data-a="quit">Give up and lose a life</button></div></section>`, () => this.pauseMenu());
@@ -284,6 +299,7 @@ export class UI {
   }
   set(k, el, v) { if (this.cache[k] !== v) { this.cache[k] = v; el.textContent = v; } }
   hud(S, ev, st, racers, dt) {
+    const sc = scheme(); if (sc !== this.menuFor) { this.menuFor = sc; $('#menubtn').innerHTML = `${say('{pause}')} Menu`; }
     const h = this.h; if (!h) return;
     if (st.time > .1) this.introDone(); this.stake(ev, st, racers); this.balance(S);
     if (!h.pos.hidden) { this.set('p', h.pb, st.place); this.set('ps', h.ps, ['', 'st', 'nd', 'rd', 'th', 'th', 'th'][st.place]); }

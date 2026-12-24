@@ -263,7 +263,7 @@ svg.ps { width: 1.75em !important; height: 1.75em !important; min-height: 0 !imp
 .brmine { font-size: 21px; color: var(--mute); display: flex; gap: 18px; align-items: center; } .brmine span { color: #fff; font-weight: 700; }
 .br .picks button { border-top-color: var(--c); }
 @media (max-width: 1100px) { .brhow, .brdeal, .brscore, .brdraft { grid-template-columns: minmax(0, 1fr); gap: 20px; } .brkit, .brcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .brmaps { grid-template-columns: minmax(0, 1fr); } .brown #slots { flex-direction: column; } .slot { min-width: 0; zoom: .8; } .brcards button { min-height: 0; } }
-@media (max-height: 800px) { .brhow { zoom: .82; } .brkit { zoom: .84; } .br { gap: 12px; padding-top: 18px; padding-bottom: 18px; } .brdeal, .brscore, .brdraft { zoom: .85; } .brown #slots { zoom: .88; } }
+@media (max-height: 800px) { .brhow { zoom: .82; } .brkit { zoom: .84; } .br { gap: 12px; padding-top: 18px; padding-bottom: 18px; } .brdeal, .brscore, .brdraft { zoom: .85; } .brown #slots { zoom: .88; bottom: 112px; left: 39px; } }
 
 .brmine .key { color: var(--ink); } .br .row { position: sticky; bottom: 0; z-index: 2; } .brown #combo { text-align: center; }
 @media (max-height: 860px) { .lab .menu button { font-size: clamp(14px, 2.300vh, 26px); padding: 3px 26px 4px 14px; min-height: 0; } .lab .menu button small { font-size: clamp(12px, 1.900vh, 17px); } .lab h2 { font-size: 7vh; } }
@@ -285,7 +285,7 @@ body:has(#ui .over) :is(#threat, #call) { visibility: hidden; }
 .br.brwait { background: linear-gradient(90deg, #0b0e1aee 0, #0b0e1ab0 34%, #0b0e1a00 62%); align-content: start; gap: 26px; } #waitlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 620px; } #waitlist li { display: grid; grid-template-columns: 62px 1fr auto; gap: 14px; align-items: center; background: #0b0e1acc; padding: 9px 18px; font-size: 24px; } #waitlist li.me { background: var(--lemon); color: var(--ink); } #waitlist b { font: 400 25px var(--disp); }
 
 #turning { left: 50%; top: 24%; transform: translateX(-50%); font: 400 clamp(22px, 2.9vw, 42px)/1.1 var(--disp); white-space: nowrap; color: #0b0e1a77; -webkit-text-stroke: 1.5px #fff; text-shadow: none; } #turning:empty { display: none; } #airtrick.caught { animation: caught .26s; } @keyframes caught { from { transform: translateX(-50%) scale(1.4); color: #ff9ad6; } }
-@media (max-height: 640px) { .brown #match { zoom: .72; } .brown #slots { zoom: .7; } }
+@media (max-height: 640px) { .brown #match { zoom: .72; } .brown #slots { zoom: .7; bottom: 140px; left: 49px; } }
 
 /* The Keg Run's tutorial */
 .teaching :is(#pos, #rival, #place, #feed, #chat, #clock) { display: none; } .brown.teaching #slots > :nth-child(2) { display: none; }
@@ -294,4 +294,9 @@ body:has(#ui .over) :is(#threat, #call) { visibility: hidden; }
 .teachbox { background: #0b0e1af4; padding: 30px 40px 34px; width: min(760px, 88vw); display: grid; gap: 14px; justify-items: start; border-left: 8px solid var(--ember); } .teachbox small { font: 400 21px var(--disp); color: var(--lemon); } .teachbox h2 { font-size: clamp(32px, 4.4vw, 60px); } .teachbox p { margin: 0; line-height: 1.6; } .teachbox .do { font-size: 27px; } .teachbox .why { font-size: 21px; color: var(--mute); } .teachbox .btn { margin-top: 10px; }
 .teachbox .flips { list-style: none; margin: 4px 0; padding: 0; display: grid; grid-template-columns: repeat(2, auto); gap: 10px 38px; } .flips li { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 22px; white-space: nowrap; } .flips b { font: 400 24px var(--disp); }
 .page.br.learned { background: #0b0e1af2; } .teachlist { list-style: none; margin: 26px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 14px 60px; font-size: 23px; } .teachlist li { display: grid; grid-template-columns: 210px auto; gap: 18px; align-items: center; } .teachlist span { white-space: nowrap; }
-.teaching #chase { display: none; }
+.teaching #chase, #hud:not(.brown) #chase { display: none; }
+
+/* The way out: always on the screen, and one question on top of the screens between the races */
+#menubtn { top: 60px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 7px; padding: 5px 12px 5px 7px; background: #0b0e1a99; color: #fff; font: 600 18px/1 var(--txt); text-shadow: none; opacity: .85; z-index: 2; } #menubtn:hover { background: var(--lemon); color: var(--ink); opacity: 1; } #menubtn svg { height: 24px; width: auto; }
+.brown #menubtn { top: 18px; left: auto; right: 26px; transform: none; } .brown #feed { top: 62px; } .touching #menubtn { display: none; }
+#ask { position: fixed; inset: 0; z-index: 30; display: grid; background: #0b0e1ae6; } #menubtn:empty { display: none; } .leave { margin-left: auto; } .head .leave { flex: none; } .over .menu button small { font-size: 18px; }

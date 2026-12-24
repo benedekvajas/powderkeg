@@ -26,7 +26,7 @@ export class Tutor {
   open(i = 0, tries = 0) {
     const g = this.g, B = g.brown, me = g.rider(), o = C.RIDERS.find(d => d.id !== me.id); g.net.leave(); B.mine = 0; B.seats = [{ r: me.id }, { r: o.id, b: 1, k: .55, w: .95, y: .1, t: 0, s: 5 }];
     const m = B.m = new Match(6); m.d.kit = m.d.kit.map((_, k) => k < 2 ? [{ id: 'ball', lv: 1 }, null] : [null, null]); m.d.grid[0] = [2, 4, 0, 1, 3, 5]; m.d.fuse[0] = [5, 11, 23][tries % 3];
-    this.i = i; this.tries = tries; this.on = true; if (!tries) this.say = ''; g.start({ id: 'brown', brown: true, tutor: this, type: 'race', course: HILL.id, zone: HILL.zone.id, name: HILL.name, from: HILL.from, to: HILL.to, goals: [], race: 0 });
+    this.i = i; this.tries = tries; this.on = true; this.up = false; if (!tries) this.say = ''; g.start({ id: 'brown', brown: true, tutor: this, type: 'race', course: HILL.id, zone: HILL.zone.id, name: HILL.name, from: HILL.from, to: HILL.to, goals: [], race: 0 });
   }
   get S() { return this.g.me.sim; } get me() { return this.g.me; } get step() { return STEPS[this.i]; } get who() { return this.g.racers[1]?.def.name || ''; }
   /** Everybody is on the line. On a second try the card has been read. */
@@ -34,8 +34,8 @@ export class Tutor {
   /** A new step: its own counters, and a card that waits until it has been read. */
   arm() { this.n = {}; this.fails = 0; this.need = this.step?.need || 0; this.hits0 = this.me.tally.hits; this.aim = 3; this.say = ''; this.air = null; this.wait = this.i ? 1.15 : 0; this.card = true; }
   /** The card is up and time stands still. */
-  show() { this.card = false; this.g.paused = true; this.g.ui.teachCard(this); }
-  go() { this.held = true; this.g.brown.sq.held = true; this.g.paused = false; this.g.ui.hide(); this.g.ui.teach(this); }
+  show() { this.card = false; this.up = this.g.paused = true; this.g.ui.teachCard(this); }
+  go() { this.up = false; this.held = true; this.g.brown.sq.held = true; this.g.paused = false; this.g.ui.hide(); this.g.ui.teach(this); }
   /** The button that closed the card is not a jump. */
   mute(I) { if (this.held && (I.jump || I.drift || I.boost)) I.jump = I.drift = I.boost = false; else this.held = false; }
   hint(t) { if (!t) return; this.say = t; if (++this.fails === 3 && this.need > 1) { this.need--; this.fails = 0; } this.g.ui.teach(this); }

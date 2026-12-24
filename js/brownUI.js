@@ -7,7 +7,7 @@ import { LEVELS, raceOf } from './brownGame.js';
 import { RUNS } from './tracks.js';
 import { Tutor, STEPS } from './tutor.js';
 import { say, scheme, prompts, keysOf, padOf, keyName, padName, drawKey } from './input.js';
-import { rng } from './util.js';
+import { rng, clamp } from './util.js';
 import { Crew } from './crew.js';
 
 const $ = s => document.querySelector(s), ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'], esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -87,7 +87,7 @@ export const BrownUI = {
     this.show('brownHow', `<section class="page br ${this.brAfter ? 'firsthow' : ''}"><div class="head"><h2>Controls and rules</h2><div class="tabs"><button data-a="brownHow:pad" id="h-pad" class="${kb ? '' : 'on'}">Controller</button><button data-a="brownHow:keys" id="h-keys" class="${kb ? 'on' : ''}">Keyboard</button></div>${this.brAfter ? '' : '<button class="btn" data-a="brBack">Back</button>'}</div>${this.brAfter ? row : ''}
       <div class="brhow"><div class="brdraw">${kb ? board() : padDraw(pad)}<div class="brrules match"><h3>One match is three races.</h3><p>You start standing on a powder keg. There is no countdown: a spark burns along the fuse, and when it gets there the keg blows and the race is on. Jump ${K('{jump}')} just before that, with the spark in the green, and the blast throws you forward. The fuse is different every race, the same for everybody.</p><ul><li><b>Race 1</b><span>You get one ability at random.</span></li><li><b>Race 2</b><span>You pick your second ability first. Whoever is last picks first.</span></li><li><b>Race 3</b><span>You take one upgraded ability: your own gets better, or a new one replaces one of yours. This race counts double.</span></li></ul>
       <p class="brpts">${POINTS.map((p, i) => `<span>${ORD[i + 1]}<b>${p}</b></span>`).join('')}</p><p>Most points after three races wins. If two riders have the same points, the one who finished ahead in the last race wins.</p></div></div><div class="brrules">
-      <h3>Tricks fill the Fuse. The Fuse pays for everything else.</h3><ul><li><b>Trick</b><span>Jump, spin, flip, grab, ride rails. Every trick adds to the Fuse. The same one again adds less.</span></li>${FLIPS ? `<li><b>Flip trick</b><span>Tap ${K('{drift}')} in the air and the board turns under your feet. Where you steer while you tap picks which one: <em>nothing or left</em> Kickflip, <em>right</em> Heelflip, <em>up</em> Impossible, <em>down</em> Shove-it. Hold the button and it goes round again, double, triple. Different ones in one jump build a combo, and so does a grab after them. Land before the board is back and you crash.</span></li>` : ''}<li><b>Kegs</b><span>The little powder kegs add to it too. Over a ramp they show a perfect jump: let go of ${K('{jump}')} right at the edge. Over most big ramps they zigzag, the same way every time, so steer after them in the air. All five fill almost one of its three parts. They are yours alone.</span></li><li><b>Boost</b><span>${K('{boost}')} burns Fuse for speed, as long as you hold it.</span></li><li><b>Ability</b><span>${K('{a1}')} and ${K('{a2}')} use your abilities. The Fuse has three parts. An ability takes one of them ${fee('ball')}, only the Plunger takes two ${fee('plunger')}. Hit somebody and you get a push and some Fuse back.</span></li><li><b>Behind</b><span>The further you are behind the leader, the faster tricks fill your Fuse, up to twice as fast. It shows next to the Fuse.</span></li><li><b>Safe</b><span>Whoever was hit can not be hit again for eight seconds.</span></li></ul></div></div>
+      <h3>Tricks fill the Fuse. The Fuse pays for everything else.</h3><ul><li><b>Trick</b><span>Jump, spin, flip, grab, ride rails. Every trick adds to the Fuse. The same one again adds less.</span></li>${FLIPS ? `<li><b>Flip trick</b><span>Tap ${K('{drift}')} in the air and the board turns under your feet. Where you steer while you tap picks which one: <em>nothing or left</em> Kickflip, <em>right</em> Heelflip, <em>up</em> Impossible, <em>down</em> Shove-it. Hold the button and it goes round again, double, triple. Different ones in one jump build a combo, and so does a grab after them. Land before the board is back and you crash.</span></li>` : ''}<li><b>Kegs</b><span>The little powder kegs add to it too. Over a ramp they show a perfect jump: let go of ${K('{jump}')} right at the edge. The faster you ride, the further out they hang. Over most big ramps they zigzag, the same way every time, so steer after them in the air. All five fill almost one of its three parts. They are yours alone.</span></li><li><b>Boost</b><span>${K('{boost}')} burns Fuse for speed, as long as you hold it.</span></li><li><b>Ability</b><span>${K('{a1}')} and ${K('{a2}')} use your abilities. The Fuse has three parts. An ability takes one of them ${fee('ball')}, only the Plunger takes two ${fee('plunger')}. Hit somebody and you get a push and some Fuse back.</span></li><li><b>Behind</b><span>The further you are behind the leader, the faster tricks fill your Fuse, up to twice as fast. It shows next to the Fuse.</span></li><li><b>Safe</b><span>Whoever was hit can not be hit again for eight seconds.</span></li></ul></div></div>
       <ul class="brkit">${KINDS.map(id => `<li style="--c:${KIT[id].color}"><i>${ICON[id]}</i><div><b>${KIT[id].name}</b><p>${KIT[id].d}</p><small>To get away: ${KIT[id].out[0].toLowerCase() + KIT[id].out.slice(1)}.</small></div></li>`).join('')}</ul>
       ${this.brAfter ? '' : row}</section>`, () => this.brBack(), tab === 'keys' || tab === 'pad' ? '#h-' + tab : '.go, .btn');
   },
@@ -134,8 +134,23 @@ export const BrownUI = {
 
   // ---- in the race ----
   brownStart(ev) {
-    const B = this.g.brown; this.brKey = this.feedKey = this.tabKey = ''; this.chaseKey = null; this.fuse(null); $('#slots').innerHTML = '<div></div><div></div>'; $('#feed').innerHTML = $('#match').innerHTML = ''; $('#hud').classList.toggle('teaching', !!ev.tutor); $('#school').hidden = true; if (ev.tutor) { $('#intro').className = ''; if (ev.tutor.tries) this.teach(ev.tutor); return; } const t = RUNS[ev.race], e = $('#intro'), k = B.m.d.kit[B.mine];
+    const B = this.g.brown; this.brKey = this.feedKey = this.tabKey = ''; this.chaseKey = null; this.fuse(null); $('#slots').innerHTML = '<div></div><div></div>'; $('#feed').innerHTML = $('#match').innerHTML = ''; $('#hud').classList.toggle('teaching', !!ev.tutor); $('#school').hidden = true; if (ev.tutor) { $('#intro').className = ''; if (ev.tutor.tries) this.teach(ev.tutor); return; } this.lineStart(); const t = RUNS[ev.race], e = $('#intro'), k = B.m.d.kit[B.mine];
     e.innerHTML = `<div style="--c:${t.color}"><small>Race ${ev.race + 1} of 3${ev.race === 2 ? ', counts double' : ''}</small><b>${t.name}</b><p>${ev.race ? '' : 'Tricks fill the Fuse. Spend it on boost or on your ability.'}</p>${k.map((q, i) => q ? `<p class="brline"><i style="--c:${KIT[q.id].color}">${ICON[q.id]}</i><span>${say(i ? '{a2}' : '{a1}')} ${title(q.id, q.lv)}<small>${what(q.id, q.lv)}</small></span></p>` : '').join('')}</div>`; e.className = 'on';
+  },
+  /** Where all six riders are on the track, on a line from the start at the bottom to the finish at the top. People stand out from computer riders. */
+  lineStart() {
+    const B = this.g.brown; $('#line').innerHTML = `<em>${FLAG}Finish</em><svg aria-hidden="true">${B.R.map(r => `<path stroke="${B.def(r.seat).look.jacket}"/>`).join('')}</svg>` + B.R.map(r => `<i style="--c:${B.def(r.seat).look.jacket}"></i><p style="--c:${B.def(r.seat).look.jacket}">${r.seat === B.mine ? '' : PERSON}<b>${r.seat === B.mine ? 'You' : esc(B.name(r.seat))}</b><span></span></p>`).join(''); this.lineT = 0; this.lineKey = [];
+  },
+  lineLive(B, S) {
+    const e = $('#line'), H = e.clientHeight; if (!H || (this.lineT = (this.lineT || 0) + 1) % 4 !== 1) return; const ev = this.g.ev, N = ev.net && this.g.net, ways = e.querySelectorAll('path'), dots = e.querySelectorAll('i'), tags = e.querySelectorAll('p'); if (tags.length !== B.R.length) return;
+    const L = B.R.map((r, i) => ({ r, i, u: r.done ? 1 : clamp((r.sim.s - ev.from) / (ev.to - ev.from)) })), size = tags[0].offsetHeight + 3, rank = B.order();
+    // Names that would lie on top of each other move apart as a group, the leader on top
+    L.sort((a, b) => rank.indexOf(a.r) - rank.indexOf(b.r)); const heaps = []; L.forEach((x, n) => { x.at = H * (1 - x.u); let h = { sum: x.at - n * size, of: [x] }; while (heaps.length && heaps.at(-1).sum / heaps.at(-1).of.length > h.sum / h.of.length) { const g = heaps.pop(); h = { sum: g.sum + h.sum, of: [...g.of, ...h.of] }; } heaps.push(h); });
+    let n = 0; for (const h of heaps) for (const x of h.of) x.y = clamp(h.sum / h.of.length, 0, H - (L.length - 1) * size) + n++ * size;
+    for (const { r, i, at, y } of L) {
+      const me = r.seat === B.mine, human = !me && !!B.seats[r.seat].p && !N?.gone?.[r.seat], d = Math.round(Math.abs(r.sim.s - S.s) / 10) * 10, t = r.done ? 'finished' : me ? '' : `${d} m`, c = me ? 'me' : human ? 'pal' : '', k = `${at | 0}|${y | 0}|${t}|${c}`; if (this.lineKey[i] === k) continue; this.lineKey[i] = k;
+      dots[i].style.transform = `translateY(${at.toFixed(1)}px)`; tags[i].style.transform = `translateY(${y.toFixed(1)}px)`; ways[i].setAttribute('d', `M34 ${at.toFixed(1)}L6 ${y.toFixed(1)}H0`); if (dots[i].className !== c) dots[i].className = tags[i].className = c; tags[i].lastChild.textContent = t;
+    }
   },
   /** The fuse on the start line, burning towards the keg. */
   fuse(Q, gone) {
@@ -155,7 +170,7 @@ export const BrownUI = {
   /** The two ability buttons with what they would do right now, who hit whom, and how the match stands. */
   brownHud(B, S) {
     if (this.g.ev.tutor && this.teachWas !== scheme() && !$('#school').hidden) this.teach(this.g.ev.tutor);
-    const R = B.rules, me = this.g.me, bar = R.bar(S), L = [0, 1].map(i => R.info(me, i)), dist = x => Math.max(1, Math.round((x.sim.s - S.s) / 5) * 5);
+    this.lineLive(B, S); const R = B.rules, me = this.g.me, bar = R.bar(S), L = [0, 1].map(i => R.info(me, i)), dist = x => Math.max(1, Math.round((x.sim.s - S.s) / 5) * 5);
     const line = q => q.st === 'empty' ? 'Pick one after this race' : q.st === 'alone' ? 'No one ahead' : q.near >= 0 ? q.near ? `${q.near} ${q.near === 1 ? 'rider' : 'riders'} in reach` : 'Nobody beside you' : q.to.length ? `At ${q.to.map(x => x.def.name).join(', ')}${q.to.length === 1 ? `, ${dist(q.to[0])} m` : ''}` : 'Drops behind you';
     const key = scheme() + L.map(q => q.st + (q.k?.id || '') + (q.k?.lv || '') + line(q)).join('|'); if (key !== this.brKey) { this.brKey = key; L.forEach((q, i) => { const e = $('#slots').children[i], c = `slot ${q.st === 'wait' ? 'ready' : q.st}`; if (e.className.replace(' hit', '') !== c) e.className = c; e.style.setProperty('--c', q.k ? KIT[q.k.id].color : '#6b759b'); e.innerHTML = `<i>${q.k ? ICON[q.k.id] : ''}</i><div><b>${say(i ? '{a2}' : '{a1}')} ${q.k ? title(q.k.id, q.k.lv) : 'Empty'}</b><span>${q.st === 'poor' ? `Needs ${many(q.k.id, q.k.lv)} of the Fuse` : line(q)}</span></div><u></u>`; }); }
     L.forEach((q, i) => { const f = (q.k ? Math.min(1, bar / price(q.k.id, q.k.lv)) : 0).toFixed(2), e = $('#slots').children[i]; if (e.f !== f) { e.f = f; e.style.setProperty('--f', f); } });
@@ -167,6 +182,7 @@ export const BrownUI = {
     }
   },
 };
+const PERSON = '<svg viewBox="0 0 20 20" role="img" aria-label="friend"><circle cx="10" cy="5.5" r="4.500"/><path d="M1.500 20c0-6 3-9 8.500-9s8.500 3 8.500 9z"/></svg>', FLAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 1h3v22H3zM8 2h14v12H8z"/><path d="M8 2h3.500v4H8zM15 2h3.500v4H15zM11.500 6H15v4h-3.500zM18.500 6H22v4h-3.500zM8 10h3.500v4H8zM15 10h3.500v4H15z" fill="#0b0e1a"/></svg>';
 const time = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`, count = n => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
 
 // ---- the two drawings ----

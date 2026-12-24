@@ -53,7 +53,7 @@ export class Crew {
     for (let i = 0; i < n; i++) seats.push(this.robot(free[i].id, lv, n > 1 ? (i / (n - 1) * 2 - 1) : 0));
     const M2 = new Match(6); this.enter({ id: Math.random().toString(36).slice(2, 9), v: 1, at: 'deal', seats, d: M2.d });
   }
-  robot(r, lv = LEVELS[this.level] || LEVELS.normal, o = 0) { const f = (x, n = 3) => +x.toFixed(n); return { r, b: 1, k: f(clamp(lv.k + o * .15, .05, .98)), w: f(lv.w + o * .03), y: f(.35 + Math.random() * .55, 2), t: f(.4 + Math.random() * .5, 2), s: Math.random() * 1e6 | 0 }; }
+  robot(r, lv = LEVELS[this.level] || LEVELS.normal, o = 0) { const f = (x, n = 3) => +x.toFixed(n); return { r, b: 1, k: f(clamp(lv.k + o * .15, .05, .98)), w: f(lv.w + o * .03), y: f(.35 + Math.random() * .55, 2), t: f((.4 + Math.random() * .5) * (lv.t || 1), 2), s: Math.random() * 1e6 | 0 }; }
   enter(s) { this.s = s; this.lastId = s.id; this.said = null; this.from = -1; this.took(); }
   /** Something about the match is new: show it. */
   took() {

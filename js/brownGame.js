@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as M from './mountain.js';
 import * as C from './career.js';
 import * as In from './input.js';
-import { Match, Brown, KIT, KINDS, P, FLIPS, Spark, fuseOf, LAUNCH } from './brown.js';
+import { Match, Brown, KIT, KINDS, P, parts, FLIPS, Spark, fuseOf, LAUNCH } from './brown.js';
 import { RUNS } from './tracks.js';
 import { clamp } from './util.js';
 import { goggles } from './brownView.js';
@@ -11,8 +11,8 @@ import { ICON } from './icons.js';
 
 /** Everybody rides with the same numbers, so only riding and picking decide. */
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
-/** How good the computer riders are. w: pace, k: skill. The five of them spread out around it. */
-export const LEVELS = { easy: { name: 'Easy', w: .8, k: .2 }, normal: { name: 'Normal', w: .89, k: .45 }, hard: { name: 'Hard', w: .97, k: .8 } };
+/** How good the computer riders are (levels.mjs measures it). w: pace, k: skill, t: how much less they throw. The five of them spread out around it. */
+export const LEVELS = { easy: { name: 'Easy', w: .73, k: .14, t: .45 }, normal: { name: 'Normal', w: .89, k: .45 }, hard: { name: 'Hard', w: .97, k: .8 } };
 const LIMIT = 30; // seconds the others get once the first rider is over the line
 const KEG = 1.02, g0 = {}; // how high a rider stands on the start line
 const v = new THREE.Vector3(), WATER = { r: .35, g: .75, b: 1.15 };
@@ -25,7 +25,7 @@ export class BrownRun {
   /** A match alone: five computer riders, each a little better or worse than the chosen level. */
   begin() {
     this.g.net.leave(); const L = LEVELS[this.save.level] || LEVELS.normal, me = this.g.rider(), off = shuffle([-1, -.5, 0, .5, 1]);
-    this.mine = 0; this.seats = [{ r: me.id }, ...shuffle(C.RIDERS.filter(d => d.id !== me.id)).map((d, i) => ({ r: d.id, b: 1, k: clamp(L.k + off[i] * .15, .05, .98), w: L.w + off[i] * .03, y: .35 + Math.random() * .55, t: .4 + Math.random() * .5, s: Math.random() * 1e6 | 0 }))];
+    this.mine = 0; this.seats = [{ r: me.id }, ...shuffle(C.RIDERS.filter(d => d.id !== me.id)).map((d, i) => ({ r: d.id, b: 1, k: clamp(L.k + off[i] * .15, .05, .98), w: L.w + off[i] * .03, y: .35 + Math.random() * .55, t: (.4 + Math.random() * .5) * (L.t || 1), s: Math.random() * 1e6 | 0 }))];
     this.m = new Match(6); this.g.ui.deal();
   }
   /** What a rider is called. */
@@ -131,6 +131,6 @@ export class BrownRun {
     if (e.type === 'unstick') { sound('pop2'); if (e.to) e.to.stuckT = 4; } if (e.type === 'crumble') { fx.puff(v.set(e.x, e.y + 1, e.z), 40, 9, .9, S.vel, 7); fx.burst(v, 30, 10, { r: .5, g: 1.4, b: 3 }, .4, .7); sound('doorslam'); view?.bit('roll', v, S.vel, 2, 1, 4); }
     if (!me) return;
     if (e.type === 'jostled') { g.shake = .4; U.call('Shoved', '', '#ffb09f'); } if (e.type === 'threat') { A.fx('warn'); K['br-out'] = 1; } if (e.type === 'dodged') { U.call('Dodged', '', 'var(--mint)'); A.fx('clean', .6); }
-    if (e.type === 'dry') { A.fx('low'); if (e.st === 'poor') { U.deny(); U.call('Not enough Fuse', `${KIT[e.id].name} takes ${KIT[e.id].parts > 1 ? 'two' : 'one'} of its three parts. Do a trick`); } if (e.st === 'alone') U.call('No one ahead of you', `${KIT[e.id].name} needs a rider in front`); if (e.st === 'empty') U.call('No second ability yet', 'You pick it after this race'); }
+    if (e.type === 'dry') { A.fx('low'); if (e.st === 'poor') { U.deny(); U.call('Not enough Fuse', `${KIT[e.id].name} takes ${parts(e.id, e.lv) > 1 ? 'two' : 'one'} of its three parts. Do a trick`); } if (e.st === 'alone') U.call('No one ahead of you', `${KIT[e.id].name} needs a rider in front`); if (e.st === 'empty') U.call('No second ability yet', 'You pick it after this race'); }
   }
 }

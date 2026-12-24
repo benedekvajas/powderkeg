@@ -28,9 +28,9 @@ There is nothing to build. Run `python -m http.server` in this folder and open `
 
 Choose **Item race**, then **Race friends**, and send the invitation link or the room code. Nobody needs an account.
 
-- Browsers connect directly to each other. Free public servers only introduce the players, and see neither names nor the race.
+- Browsers connect directly to each other. Free public servers (Nostr relays) only introduce the players, and see neither names nor the race.
 - Players in the same room can see each other's internet address, as in any direct connection.
-- Some strict networks (offices, some mobile providers) block direct connections. Those players cannot join from that network.
+- Some networks block direct connections. Then a free public message server (`broker.emqx.io`) passes everything on, encrypted with a key made from the room code. That adds about 0.2 seconds of delay. It is a test server without guarantees; `js/relay.js` is the place to put another one.
 
 ## Saves
 

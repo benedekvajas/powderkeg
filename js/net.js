@@ -78,6 +78,11 @@ export class Net {
   }
   get myId() { return this.room?.peers().find(p => p.sameTab)?.peer; }
   delay(id) { return this.lag[id] ? Math.round(this.lag[id]) : 0; }
+  /** Website version: is this player only reached through the relay server? */
+  far(id, long) { return !!this.room?.far?.(id, long); }
+  delayWord(id) { return this.delay(id) ? `${this.far(id) ? 'Relayed, delay' : 'Delay'} ${this.delay(id)} ms` : ''; }
+  /** What the lobby says about it. */
+  farWord(L) { const F = L.filter(m => !m.me && this.far(m.id, true)); return F.length ? ` Your networks do not allow a direct connection to ${F.map(m => m.name).join(', ')}, so a relay server passes everything on. It works, with more delay.` : ''; }
 
   // ---- a race ----
   /** The first in the lobby starts it: fixes who sits where and which computer riders fill up. */

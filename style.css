@@ -301,6 +301,7 @@ body:has(#ui .over) :is(#threat, #call) { visibility: hidden; }
 .brown #menubtn { top: 18px; left: auto; right: 26px; transform: none; } .brown #feed { top: 62px; } .touching #menubtn { display: none; }
 #ask { position: fixed; inset: 0; z-index: 30; display: grid; background: #0b0e1ae6; } #menubtn:empty { display: none; } .leave { margin-left: auto; } .head .leave { flex: none; } .over .menu button small { font-size: 18px; }
 
+.page.firsthow { grid-template-rows: auto auto 1fr; }
 /* On a phone: see phone.js. The page is about 1170 by 540 points there, shrunk to three quarters. Nothing sits under the camera cutout or the home bar */
 #ready, #turn { display: none; } .phone, .phone body { background: #0b0e1a; overflow: hidden; } .phone #hud { inset: var(--st) var(--sr) var(--sb) var(--sl); } .phone #hud > :is(#white, #smear, #inloo) { inset: calc(var(--st) * -1) calc(var(--sr) * -1) calc(var(--sb) * -1) calc(var(--sl) * -1); }
 .phone #touch { display: none; } .phone .page { padding: calc(16px + var(--st)) calc(22px + var(--sr)) calc(14px + var(--sb)) calc(22px + var(--sl)); } .phone :is(.title, .over, .opts) { padding-left: calc(66px + var(--sl)); } .phone #rope { left: calc(var(--sl) * .8); }

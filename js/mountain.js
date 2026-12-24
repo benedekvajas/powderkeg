@@ -338,13 +338,23 @@ const addOb = (s, p, r, kind, scale, h = 6, onRoute = false) => {
 };
 
 /** The sparks over a ramp hang on the flight of a perfect jump. slow: nobody gets them lower than this speed. usual: where they wait until a rider comes close. Speeds in m/s. */
-export const ARC = { n: 5, f: [.14, .3, .46, .62, .78], slow: 28, usual: 36, push: 2, g: 18 };
-/** The flight off a ramp: ridden at speed v, `rel` away from straight on, over the lip at p, jump let go right at the edge with this much pop. */
-export function arcOver(k, v, rel, p, pop = 9.3) {
-  const s = k.s + k.len, w = toWorld(s, p, {}), h = headAt(s) + rel, hx = Math.sin(h), hz = -Math.cos(h), y0 = hAs(w.x, w.z, k), m = (y0 - hAs(w.x - hx * .6, w.z - hz * .6, k)) / .6, c = 1 / Math.hypot(1, m), sn = m * c, V = Math.max(ARC.slow, v) + ARC.push;
-  const nx = -sn * .4, ny = c * .4 + .6, nl = pop / Math.hypot(nx, ny), vh = V * c + nx * nl, vy = V * sn + ny * nl, at = t => ({ x: w.x + hx * vh * t, y: y0 + vy * t - ARC.g * t * t / 2, z: w.z + hz * vh * t }); let t = .6; for (; t < 5; t += .1) { const q = at(t); if (q.y < hAs(q.x, q.z, null)) break; }
-  return Array.from({ length: ARC.n }, (_, j) => { const q = at(t * ARC.f[j]); q.y += .9; return q; });
+export const ARC = { n: 5, f: [.14, .3, .46, .62, .78], slow: 28, usual: 36, push: 2, g: 18,
+  // Where the stick bends the flight, the kegs over a big jump curve off to one side, so somebody has to steer after them. Sideways m/s2 by seconds in the air
+  bend: t => 9 * clamp((t - .95) / .4) * Math.min(1, (1.9 / t) ** 2) };
+/** Which way the kegs over this ramp curve and how much: -1 far to the left, 1 far to the right, 0 straight on. The same every time, so it can be learned. Never off the piste, into trees or off a side route. */
+export function bendOf(k) {
+  if (k.bend !== undefined) return k.bend; const s0 = k.s + k.len, c = {}, room = ROUTES.some(r => s0 > r.s0 - 8 && s0 < r.s1 && Math.abs(routeP(r, s0) - k.p) < 9) || rails.some(r => r.fast && r.s > s0 && r.s < s0 + 190 && Math.abs(r.p0 - k.p) < 9) ? 0 : .9; let best = 0, score = room;
+  for (const sd of [1, -1, .75, -.75, .55, -.55]) { let bad = 0; for (const v of [30, 38, 46]) { const f = flight(k, v, 0, k.p, 9.3, sd), hs = f.T; for (const u of [.8, 1, 1.12]) { const q = f.at(hs * u); toCourse(q.x, q.z, c); const W = widthAt(c.s) - 4; bad += Math.max(0, Math.abs(c.p) - W - 1) * .4; if (pipeAt(c.s) > .3) bad += .3; if (u >= 1) for (let b = Math.floor(c.s / 20) - 1; b <= Math.floor(c.s / 20) + 1; b++) for (const o of obBucket.get(b) || []) if (Math.abs(o.s - c.s) < 9 && Math.abs(o.p - c.p) < 2 + o.r * o.scale) bad += .5; } }
+    const r = Math.sin(k.s * 12.9898) * 43758.5453, q = bad + ((r - Math.floor(r) > .5 ? 1 : -1) === Math.sign(sd) ? 0 : .3) + (1 - Math.abs(sd)); if (q < score) { score = q; best = sd; } }
+  return k.bend = best;
 }
+/** The flight off a ramp: ridden at speed v, `rel` away from straight on, over the lip at p, jump let go right at the edge with this much pop. */
+export function flight(k, v, rel, p, pop = 9.3, side = 0) {
+  const s = k.s + k.len, w = toWorld(s, p, {}), h = headAt(s) + rel, hx = Math.sin(h), hz = -Math.cos(h), y0 = hAs(w.x, w.z, k), m = (y0 - hAs(w.x - hx * .6, w.z - hz * .6, k)) / .6, c = 1 / Math.hypot(1, m), sn = m * c, V = Math.max(ARC.slow, v) + ARC.push;
+  const nx = -sn * .4, ny = c * .4 + .6, nl = pop / Math.hypot(nx, ny), vh = V * c + nx * nl, vy = V * sn + ny * nl; let T = .6, B = 0; const at = t => { const b = B * t * t / 2; return { x: w.x + hx * vh * t - hz * b, y: y0 + vy * t - ARC.g * t * t / 2, z: w.z + hz * vh * t + hx * b }; };
+  for (; T < 5; T += .1) { const q = at(T); if (q.y < hAs(q.x, q.z, null)) break; } B = side * ARC.bend(T); return { at, T };
+}
+export function arcOver(...a) { const f = flight(...a); return ARC.f.map(u => { const q = f.at(f.T * u); q.y += .9; return q; }); }
 /** Lay out a course: tables, features, routes, rails, obstacles and pickups. */
 function build() {
   N = LENGTH + 700;

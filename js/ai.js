@@ -69,13 +69,13 @@ export class Bot {
 
     // Too fast for the next corner: sit up, then brake
     let bend = 0; for (let d = 10; d < 20 + v * 1.6; d += 12) bend = Math.max(bend, Math.abs(wrapPi(M.headAt(S.s + d + 8) - M.headAt(S.s + d - 8))) / 16);
-    const safe = Math.sqrt(TUNE.hold * (.8 + S.stats.edge * .04) * (.8 + this.skill * .25) / Math.max(bend, .004));
+    const safe = Math.sqrt(TUNE.hold * (S.free ? TUNE.free.hold : 1) * (.8 + S.stats.edge * .04) * (.8 + this.skill * .25) / Math.max(bend, .004));
     if (S.blind > 0) I.steer = clamp(I.steer + Math.sin(S.blind * 9) * .6, -1, 1); // can't see a thing
     if (this.chase && this.chase.s < S.s - 2) I.pitch = this.chase.s < S.s - 8 ? -.8 : -.3; // wait for them
     if (!pipe && v > safe) I.pitch = v > safe * 1.12 ? -.8 : 0;
     // Better riders swing round it instead, and come out with a push
     const slip = S.drift > .3 ? wrapPi(want - Math.atan2(S.vel.x, -S.vel.z)) : err;
-    I.drift = !pipe && (this.skill > .35 || S.rule === 'burst') && v > 16 && v > safe * lerp(1.1, .92, this.skill) && Math.abs(slip) > (this.drifts ? .12 : lerp(.5, .34, this.skill));
+    I.drift = !S.free && !pipe && (this.skill > .35 || S.rule === 'burst') && v > 16 && v > safe * lerp(1.1, .92, this.skill) && Math.abs(slip) > (this.drifts ? .12 : lerp(.5, .34, this.skill));
     if (I.drift) { I.pitch = 0; I.steer = clamp(slip * 2.6, -1, 1); } this.drifts = I.drift;
 
     // Load on the way up, pop at the lip
@@ -105,19 +105,26 @@ export class Bot {
     if (!this.wasAir) {
       this.wasAir = true; const T = S.ttl - .55; this.plan = null;
       if (T > .25 && r() < .5 + this.style * .5) {
-        const flip = T > .9 && r() < this.style * .75, dir = r() < .5 ? -1 : 1, rate = TUNE.spinTop + S.stats.spin * .34, fr = 4.6 + S.stats.spin * .24;
+        const flip = T > .9 && r() < this.style * .75, dir = (S.free && S.arc?.w && S.arc.bend) || (r() < .5 ? -1 : 1), rate = TUNE.spinTop + S.stats.spin * .34, fr = 4.6 + S.stats.spin * .24;
         const eff = T * (.6 + this.skill * .4) * this.reach;
         const halves = flip ? 0 : Math.max(0, Math.floor((eff - .3) * rate / Math.PI));
         const flips = flip ? Math.max(0, Math.floor((eff - .25) * fr / TAU)) : 0;
-        this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0 };
+        this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0, kick: S.flicks && S.ttl > .95 && r() < this.style * .4 };
       }
+      this.trail = S.free && S.arc?.w && r() < .35 + this.skill * .6 ? 1 + (r() - .5) * (1.3 - this.skill) : 0; // how well the kegs are followed, 1 is exactly
     }
-    const P = this.plan; I.steer = I.pitch = 0; I.jump = false; I.grabs = 0; I.boost = false; if (!P) return;
+    const P = this.plan; I.steer = I.pitch = 0; I.jump = I.drift = false; I.grabs = 0; I.boost = false; const lead = this.trail ? this.after(S) * this.trail : 0; I.steer = clamp(lead, -.7, .7); if (!P) return;
     if (P.sup) { if (S.ttl > .4 && !(S.super && S.super.done) && !S.airSupers.length) { I.boost = true; I.grabs = P.grab; } return; }
     if (S.ttl > .4) {
-      if (Math.abs(S.spin) + Math.abs(S.wSpin) * .25 < P.spin) I.steer = P.dir;
+      if (Math.abs(S.spin) + Math.abs(S.wSpin) * .25 < P.spin) I.steer = P.dir * lead < -.25 ? I.steer : P.dir;
       if (Math.abs(S.flip) + Math.abs(S.wFlip) * .25 < P.flips) I.pitch = P.dir;
     }
+    if (P.kick) { if (S.flick || S.flicked.length) P.kick = false; else { I.drift = S.airT > .1 && S.tick % 2 > 0; return; } } if (S.flick) return;
     if (S.airT > .2 && S.ttl > .45) I.grabs = P.grab;
+  }
+  /** How hard to steer in the air to meet the next keg: 1 is all the way right. */
+  after(S) {
+    const A = S.arc; if (!A?.w) return 0; const j = M.ARC.f.findIndex(f => A.end * f > S.airT + .03); if (j < 0) return 0; const o = A.at[Math.min(j + 1, M.ARC.n - 1)], t = Math.max(.12, A.end * M.ARC.f[Math.min(j + 1, M.ARC.n - 1)] - S.airT), v = S.vel, hs = Math.hypot(v.x, v.z) || 1;
+    return ((o.x - S.pos.x - v.x * t) * -v.z + (o.z - S.pos.z - v.z * t) * v.x) / hs * 2 / (t * t) / TUNE.free.air;
   }
 }

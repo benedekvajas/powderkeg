@@ -58,7 +58,7 @@ export class FX {
     this.flakeM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { o: { value: new THREE.Vector3() }, h: { value: 800 }, c: { value: new THREE.Color() }, k: { value: .8 } }, vertexShader: 'uniform vec3 o;uniform float h;varying float a;void main(){vec3 p=mod(position-o,60.)-30.;vec4 m=viewMatrix*vec4(p+cameraPosition,1.);gl_Position=projectionMatrix*m;float d=-m.z;gl_PointSize=clamp(.055*h/max(d,.5),1.,14.);a=smoothstep(1.,4.,d)*(1.-smoothstep(18.,30.,length(p)));}', fragmentShader: 'uniform vec3 c;uniform float k;varying float a;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(c,a*k*(1.-smoothstep(.2,1.,d)));}' });
     this.flakes = new THREE.Points(g, this.flakeM); this.flakes.frustumCulled = false; this.flakes.renderOrder = 6; scene.add(this.flakes); this.off = new THREE.Vector3();
     // Pickups
-    const pg = new THREE.OctahedronGeometry(.42, 0); pg.scale(1, 1.35, 1); this.pm = new THREE.InstancedMesh(pg, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 1.5, .25) }), M.pickups.length); this.pm.frustumCulled = false; scene.add(this.pm); this.mx = new THREE.Matrix4(); this.py = new THREE.Quaternion();
+    this.pm = new THREE.InstancedMesh(kegGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .84 }), M.pickups.length); this.pm.frustumCulled = false; scene.add(this.pm); this.mx = new THREE.Matrix4(); this.py = new THREE.Quaternion();
     // Where you will land
     this.ring = new THREE.Mesh(new THREE.RingGeometry(.72, 1, 36), new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6 })); this.ring.renderOrder = 4; this.ring.visible = false; scene.add(this.ring);
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.8, 24), new THREE.MeshBasicMaterial({ color: '#0a1c30', transparent: true, opacity: .35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.blob.renderOrder = 4; scene.add(this.blob);
@@ -111,19 +111,29 @@ export class FX {
     this.flakeM.uniforms.k.value = lerp(.55, .9, env.night);
     this.streaks(dt, S, cam, playing);
     // Pickups near the rider only
-    const s = S ? S.s : 0; let n = 0; this.py.setFromAxisAngle(t0.set(0, 1, 0), time * 2.4);
+    const s = S ? S.s : 0; let n = 0; this.py.setFromAxisAngle(t0.set(0, 1, 0), time * 1.7).multiply(KEG_TILT); this.keg = (this.keg || 0) - dt;
     const A = S && playing ? S.mode === 'air' ? S.arc : S.mode === 'ground' ? S.aimArc(90) : null : null; // the sparks over a ramp slide to where a perfect jump would take this rider
     for (const p of M.pickups) {
       if (p.s < s - (p.k ? 90 : 20)) continue; if (p.s > s + 320) break; if (S && playing && S.taken.has(p.i)) continue; let big = 1;
-      if (p.k) { const o = A?.k === p.k ? A.at[p.j] : p, c = p.k.now ||= []; let q = c[p.j]; if (!q || !playing) q = c[p.j] = { x: p.x, y: p.y, z: p.z }; const f = 1 - Math.exp(-dt * (o === p ? 4 : S.mode === 'air' ? 16 : 9)); q.x += (o.x - q.x) * f; q.y += (o.y - q.y) * f; q.z += (o.z - q.z) * f; t0.set(q.x, q.y, q.z); big = o === p ? 1 : 1.35; } else t0.set(p.x, p.y, p.z);
+      if (p.k) { const o = A?.k === p.k ? A.at[p.j] : p, c = p.k.now ||= []; let q = c[p.j]; if (!q || !playing) q = c[p.j] = { x: p.x, y: p.y, z: p.z }; const f = 1 - Math.exp(-dt * (o === p ? 4 : S.mode === 'air' ? 16 : 9)); q.x += (o.x - q.x) * f; q.y += (o.y - q.y) * f; q.z += (o.z - q.z) * f; t0.set(q.x, q.y, q.z); big = o === p ? 1.35 : 1.8; } else t0.set(p.x, p.y, p.z);
       t0.y += Math.sin(time * 3 + p.i) * .12; this.mx.compose(t0, this.py, t1.set(big, big, big)); this.pm.setMatrixAt(n++, this.mx);
-    } this.pm.count = n; this.pm.instanceMatrix.needsUpdate = true;
+    } if (n && this.keg < 0) { this.keg = .035; const i = Math.floor(this.r() * Math.min(n, 14)); this.pm.getMatrixAt(i, this.mx); t0.set(0, .98, 0).applyMatrix4(this.mx); this.spark.add(t0.x, t0.y, t0.z, (this.r() - .5) * 2.4, 1 + this.r() * 2, (this.r() - .5) * 2.4, .13 + this.r() * .1, .3, 6, 3.4, .9, 1, 5, -.4); } this.pm.count = n; this.pm.instanceMatrix.needsUpdate = true;
     const air = playing && S && S.mode === 'air' && !S.oob; this.ring.visible = air && S.airT > .3 && S.ttl > .12; this.blob.visible = air || (this.alwaysBlob && playing && S && !S.oob);
     if (this.ring.visible) { const g = M.ground(S.landX, S.landZ, gg); M.normalAt(S.landX, S.landZ, g.ramp, t1); this.ring.position.set(S.landX, g.h + .12, S.landZ); this.ring.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.ring.scale.setScalar(1 + S.ttl * .9); this.ring.material.opacity = clamp(1.25 - S.ttl * .4, .25, .85); this.ring.material.color.set(S.ttl < .5 ? '#ffe14d' : '#ff5a1f'); }
     this.blob.scale.setScalar(air ? 1 : .55); if (this.blob.visible) { const g = M.ground(S.pos.x, S.pos.z, gg); M.normalAt(S.pos.x, S.pos.z, g.ramp, t1); this.blob.position.set(S.pos.x, g.h + .08, S.pos.z); this.blob.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.blob.material.opacity = .38 * clamp(1.2 - (S.pos.y - g.h) / 22, .25, 1); }
   }
 }
-const WHITE = new THREE.Color(1, 1, 1);
+const WHITE = new THREE.Color(1, 1, 1), KEG_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(.2, 0, .3));
+/** The pickups: a little powder keg, glowing from inside, with a lit fuse. All its shading is painted on. */
+function kegGeometry() {
+  const P = [], C = [], I = [], N = 18, ring = (y, r, c, stave) => { const o = P.length / 3; for (let i = 0; i <= N; i++) { const a = i / N * TAU, k = (.8 + .28 * Math.cos(a - .7)) * (stave && i % 3 === 0 ? .55 : 1); P.push(Math.cos(a) * r, y, Math.sin(a) * r); C.push(c[0] * k, c[1] * k, c[2] * k); } return o; }, join = (a, b) => { for (let i = 0; i < N; i++) I.push(a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1); };
+  const wood = [2.3, .4, .015], hot = [3.3, .85, .04], iron = [.16, .05, .03], R = y => .47 - .13 * (y / .62) ** 2, Y = [-.62, -.4, -.14, .14, .4, .62];
+  for (let i = 0; i < 5; i++) join(ring(Y[i], R(Y[i]), i === 2 ? hot : wood, true), ring(Y[i + 1], R(Y[i + 1]), i === 2 ? hot : wood, true));
+  for (const [a, b] of [[-.6, -.47], [-.23, -.13], [.13, .23], [.47, .6]]) join(ring(a, R(a) + .03, iron), ring(b, R(b) + .03, iron));
+  for (const y of [-.58, .58]) { const o = ring(y, R(.62), [1.2, .3, .03]), m = P.length / 3; P.push(0, y, 0); C.push(.7, .16, .02); for (let i = 0; i < N; i++) y > 0 ? I.push(m, o + i + 1, o + i) : I.push(m, o + i, o + i + 1); }
+  let last = -1; for (const [y, r, c] of [[.56, .06, [.5, .4, .3]], [.8, .05, [.9, .75, .55]], [.86, .14, [7, 4.4, 1.4]], [.98, .17, [8, 5.4, 2]], [1.12, .02, [7, 4, 1]]]) { const o = ring(y, r, c); if (last >= 0) join(last, o); last = o; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g;
+}
 const t2Color = new THREE.Color(), gg = {};
 
 export class Avalanche {

@@ -16,6 +16,11 @@ export const TUNE = {
   softCap: 42, capDrag: .035, // extra drag above this speed keeps the ride readable
   airAssist: .55,              // how strongly long airs bend back over the course, rad/s, with full steering help
   airSteer: 8, airSteerFull: 17, // steering in the air, sideways m/s2: along with a spin, and holding drift, which steers without spinning
+  // The Brown Run has no drift: the stick alone turns harder on the snow and bends the flight more in the air. A nudge in the air only steers, holding it on also spins
+  free: { turn: 1.5, hold: 1.7, tuck: .6, air: 15, airSpin: .42, spinAfter: .17,
+    rep: .72, repMin: .12, mult: 3 }, // the same trick again is worth less here, and long combos fill the Fuse no faster than short ones: hopping along with one grab must not beat riding the ramps
+  // Flip tricks, a trial: the board turns under the rider for `t` seconds and has to be back before the landing
+  flick: [{ name: 'Kickflip', t: .5, pts: 150 }, { name: 'Heelflip', t: .5, pts: 150 }, { name: 'Impossible', t: .66, pts: 230 }, { name: 'Shove-it', t: .42, pts: 110 }],
   stick: .06,
   turnSlow: 3.2, turnFast: 1.75, // how fast the board turns, rad/s at a standstill and at the soft cap
   hold: 28,                      // how hard an edge can push sideways before it slides, m/s2: speed squared over this is the tightest corner
@@ -70,7 +75,7 @@ export class RiderSim {
     this.airRight = new Vector3(1, 0, 0);
     this.input = newInput(); this.events = []; this.power = 1; this.rnd = rng(Math.random() * 1e9 | 0); // its own dice, so a taped run can be ridden again
     // Set from outside. help: steering help, 0 to 1: turns the nose down the course and bends long jumps back over it. steers: the stick bends the flight in the air
-    this.rule = 'classic'; this.help = 1; this.steers = this.finale = false; // rule: 'classic' boosts while there is Fuse, 'powers' only burns it for abilities, 'burst' waits until it is full
+    this.rule = 'classic'; this.help = 1; this.steers = this.finale = this.free = this.flicks = false; // rule: 'classic' boosts while there is Fuse, 'powers' only burns it for abilities, 'burst' waits until it is full
     this.passed = new Set(); this.wallT = 0; this.wallHit = 0;
     this.reset(20, 0);
     this.score = 0; this.meter = 0; this.od = 0; this.charges = 0; this.det = 0; this.taken = new Set();
@@ -90,7 +95,7 @@ export class RiderSim {
     this.charge = 0; this.windS = 0; this.windF = 0; this.airT = 0; this.ttl = 0; this.tick = 0;
     this.wSpin = 0; this.wFlip = 0; this.lean = 0; this.rail = null; this.railCd = 0; this.railCd2 = 0; this.bal = 0; this.balV = 0; this.balT = 0; this.bumped = null; this.crashT = 0;
     this.combo = { items: [], base: 0, t: 0 }; this.grabNow = 0; this.boosting = false; this.press = 0; this.pressT = 0; this.pressPts = 0;
-    this.super = null; this.canPress = true; this.hang = null; this.clearAir(); this.route = null; this.strip = 0; this.oob = 0; this.slide = 0; this.carve = 0; this.drift = 0; this.driftT = 0; this.deep = 0; this.dry = false; this.heldDrift = false; this.reverted = true; this.passing = null; this.edgeT = 0; this.edgeSide = 0; this.overRail = false; this.crossing = false; this.inPipe = 0; this.shoveCd = 0; this.shoveT = 0; this.immune = 1.2; this.landT = 9; this.reps = this.reps || {};
+    this.super = null; this.canPress = true; this.hang = null; this.clearAir(); this.route = null; this.strip = 0; this.oob = 0; this.slide = 0; this.carve = 0; this.drift = 0; this.driftT = 0; this.deep = 0; this.dry = false; this.heldDrift = this.heldFlick = false; this.spinT = 0; this.reverted = true; this.passing = null; this.edgeT = 0; this.edgeSide = 0; this.overRail = false; this.crossing = false; this.inPipe = 0; this.shoveCd = 0; this.shoveT = 0; this.immune = 1.2; this.landT = 9; this.reps = this.reps || {};
   }
   /** Off to another place on the course, for a mode that starts over. */
   loopTo(s, p, speed) { const c = this.combo; this.reset(s, p, speed); this.combo = c; this.reps = {}; this.taken.clear(); this.passed.clear(); }
@@ -102,14 +107,15 @@ export class RiderSim {
   get mult() { return Math.min(10, 1 + Math.max(0, this.combo.items.length - 1) * .5); }
 
   // ---- scoring ----
-  addTrick(name, pts) {
+  /** kind: what counts as the same trick again, worth less every time. */
+  addTrick(name, pts, kind = name) {
     if (this.plain) return;
-    const n = this.reps[name] = (this.reps[name] || 0) + 1;
-    pts = Math.round(pts * Math.max(.35, Math.pow(.86, n - 1)) / 10) * 10;
+    const n = kind ? this.reps[kind] = (this.reps[kind] || 0) + 1 : 1;
+    const F = TUNE.free; pts = Math.round(pts * (this.free ? Math.max(F.repMin, F.rep ** (n - 1)) : Math.max(.35, Math.pow(.86, n - 1))) / 10) * 10;
     const c = this.combo;
     c.items.push(name); c.base += pts; c.t = TUNE.comboTime * (1 + (this.gear?.combo || 0));
     if (pts > this.bestTrick.pts) this.bestTrick = { name, pts };
-    this.fill(pts * Math.sqrt(this.mult) * TUNE.meterPer);
+    this.fill(pts * Math.sqrt(this.free ? Math.min(F.mult, this.mult) : this.mult) * TUNE.meterPer);
     this.emit('trick', { name, pts, mult: this.mult });
   }
   /** Slipstream: a Fuse that burns by itself. */
@@ -131,7 +137,7 @@ export class RiderSim {
 
   // ---- one fixed step ----
   step(dt) {
-    const I = this.input; this.tick++;
+    const I = this.input; this.tick++; this.dr = I.drift && !this.free; const tap = I.drift && this.flicks && !this.heldFlick; this.heldFlick = I.drift;
     this.railCd -= dt; this.railCd2 -= dt; this.shoveCd -= dt; this.shoveT -= dt; this.immune -= dt; this.landT += dt; this.hitCd -= dt; this.powerCd -= dt;
     if (this.det > 0) { this.det -= dt; this.od = Math.max(this.od, .5); if (this.det <= 0) { this.det = 0; this.od = 0; this.meter = .5; this.charges = TUNE.tier2; this.emit('detEnd'); } }
     else if (this.od > 0) { // a burst burns by itself, slower while the rider is busy with a trick
@@ -151,8 +157,9 @@ export class RiderSim {
     if (this.wobble > 0) { this.wobble -= dt; I.steer = clamp(I.steer * .35 + Math.sin(this.wobble * 17) * .8, -1, 1); }
     if (this.held > 0) { this.held -= dt; I.steer = 0; I.pitch = 0; I.jump = false; this.charge = 0; }
     if (this.plain) { I.grabs = 0; I.nose = I.grind = 0; I.boost = false; this.windS = this.windF = 0; this.oldS = this.oldF = 9; } // the stick never spins or flips the rider here
-    this.aS = this.oldS || (this.steers && I.drift && this.mode === 'air') ? 0 : I.steer; /* drift held in the air: the stick only steers */ this.aF = this.oldF ? 0 : I.pitch;
-    this.boosting = false;
+    if (this.free) this.spinT = Math.abs(I.steer) > .72 && (this.mode === 'air' || I.jump) && Math.sign(I.steer) === this.spinTo ? this.spinT + dt : 0; this.spinTo = Math.sign(I.steer);
+    this.aS = this.oldS || (this.steers && this.dr && this.mode === 'air') || (this.free && this.mode === 'air' && !this.overRail && this.spinT < TUNE.free.spinAfter) ? 0 : I.steer; /* drift held in the air, or just a nudge: the stick only steers */ this.aF = this.oldF ? 0 : I.pitch;
+    if (tap && this.mode === 'air') this.kick(I); this.boosting = false;
     if (this.mode === 'ground') this.ground(dt, I);
     else if (this.mode === 'air') this.air(dt, I);
     else if (this.mode === 'rail') this.grind(dt, I);
@@ -164,7 +171,7 @@ export class RiderSim {
       const to = Math.min(this.short ? .2 : TUNE.trickleTo, this.fuseCap || 1); if (this.meter < to) this.meter = Math.min(to, this.meter + TUNE.trickle * dt);
       if (this.mode === 'ground') this.fill((this.carve ** 2 * (1 - this.slide) * TUNE.carveFill + (this.driftT > .2 ? TUNE.driftFill * (this.rule === 'burst' ? 1.9 : 1) : 0)) * dt);
     }
-    this.heldDrift = I.drift;
+    this.heldDrift = this.dr;
     this.follow(dt);
     const c = this.combo;
     if (c.items.length && this.mode === 'ground' && !this.press) { c.t -= dt; if (c.t <= 0) this.bank(); }
@@ -191,15 +198,15 @@ export class RiderSim {
     const hold = I.jump ? .5 : 1, brake = I.jump ? 0 : Math.max(0, -I.pitch), tuck = I.jump ? .5 : Math.max(0, I.pitch);
     const lean0 = this.lean; this.lean = damp(this.lean, I.steer * hold, 16, dt);
     const across = wrapPi(this.yaw - head), slashing = brake * Math.min(1, Math.abs(this.lean) * 1.6);
-    let rate = lerp(T.turnSlow, T.turnFast, clamp(sp / 42)) * (.86 + st.edge * .034) * (1 - ice * .15) * (1 - tuck * .45);
+    let rate = lerp(T.turnSlow, T.turnFast, clamp(sp / 42)) * (.86 + st.edge * .034) * (1 - ice * .15) * (this.free ? T.free.turn * (1 - tuck * .45 * T.free.tuck) : 1 - tuck * .45);
     if (this.slick > 0) rate *= .3;
     rate *= lerp(1 - .72 * this.slide, T.slash, slashing); // an edge that slides stops turning the board, unless the rider wants it to
     // A drift swings the whole ride round, however fast: the nose points into the corner and the way ahead follows it
-    this.drift = damp(this.drift, I.drift && !this.press && sp > 7 && pipe < .5 ? 1 : 0, I.drift ? 12 : 8, dt);
-    const into = I.drift ? clamp(this.lean * 1.3, -1, 1) : 0, drifting = this.drift * Math.abs(into);
+    this.drift = damp(this.drift, this.dr && !this.press && sp > 7 && pipe < .5 ? 1 : 0, this.dr ? 12 : 8, dt);
+    const into = this.dr ? clamp(this.lean * 1.3, -1, 1) : 0, drifting = this.drift * Math.abs(into);
     if (drifting > .35) this.driftT += dt;
     // A quick tap just after touching down swings the board round once more and keeps the combo alive
-    if (I.drift && !this.heldDrift && !this.reverted && this.landT < .4 && !this.press && !this.plain) {
+    if (this.dr && !this.heldDrift && !this.reverted && this.landT < .4 && !this.press && !this.plain) {
       this.reverted = true; this.switch = !this.switch; q1.setFromAxisAngle(UP, Math.PI * .93); this.q.multiply(q1); this.addTrick('Revert', 110); this.emit('revert');
     }
     let turn = this.lean * rate * (this.press ? .4 : 1); // in a butter the stick is mostly for balance
@@ -240,7 +247,7 @@ export class RiderSim {
     v2.copy(v).addScaledVector(f, -vf); // sideways slip
     // An edge holds up to a limit. Beyond it the board slides wide, throws up snow and loses speed, so fast corners need a brake, a slash or a drift
     const slip = v2.length(), grip = (8 + st.edge * .5) * (1 - ice * .62);
-    const edge = T.hold * (.8 + st.edge * .04) * (1 - ice * .45) * (1 - tuck * .52) * (1 + clamp(wall * 3)) * (1 + Math.max(pipe, this.deep * .3)) * (1 - .9 * this.drift);
+    const edge = T.hold * (.8 + st.edge * .04) * (1 - ice * .45) * (this.free ? T.free.hold * (1 - tuck * .52 * T.free.tuck) : 1 - tuck * .52) * (1 + clamp(wall * 3)) * (1 + Math.max(pipe, this.deep * .3)) * (1 - .9 * this.drift);
     const push = Math.min(slip * (1 - Math.exp(-grip * dt)), edge * dt), loose = clamp((slip - edge / grip * .92) / 5);
     if (slip > 1e-6) v2.multiplyScalar(1 - push / slip);
     this.slide = damp(this.slide, loose, loose > this.slide ? 14 : 7, dt); this.carve = damp(this.carve, clamp(push / dt / T.hold) * clamp(sp / 12), 12, dt);
@@ -251,7 +258,7 @@ export class RiderSim {
     this.deep = damp(this.deep, this.route || pipe > .5 || g1.ramp ? 0 : clamp((Math.abs(this.p) - M.widthAt(this.s) + .5) / 3), 8, dt);
     vf -= T.powder * this.deep * (1.5 + .13 * vf) * dt * clamp((vf - 9) / 6);
     if (!brake) vf += T.skate * Math.max(0, 1 - vf / (T.skateTop * (this.rule === 'powers' ? 1.17 : 1))) * dt; // skating and pumping: quick to get going, no help at speed
-    if (this.driftT > 0 && (!I.drift || I.jump)) vf = this.endDrift(vf);
+    if (this.driftT > 0 && (!this.dr || I.jump)) vf = this.endDrift(vf);
     // Rolling cleanly from one edge to the other gives a little push
     const on = this.slide < .35 && Math.abs(this.lean) > .55 && tuck < .5 ? Math.sign(this.lean) : 0;
     if (on && on === this.edgeSide) this.edgeT = Math.min(1, this.edgeT + dt); else if (on) { vf += 2.2 * clamp((this.edgeT - .25) * 2) * clamp((46 - vf) / 8); this.edgeSide = on; this.edgeT = 0; } else this.edgeT = Math.max(0, this.edgeT - dt * 1.5);
@@ -259,7 +266,7 @@ export class RiderSim {
     this.slip = slip;
 
     // Butters keep a combo breathing between jumps
-    if (I.grabs && !I.jump && (this.press || !I.drift)) {
+    if (I.grabs && !I.jump && (this.press || !this.dr)) {
       const kind = I.nose || (I.grabs & 5 ? 1 : -1);
       if (!this.press && this.canPress && !this.pressLock) { this.press = kind; this.pressT = 0; this.poise(this.lean * .25); }
       if (this.press) { this.pressT += dt; if (this.sway(dt, I.steer, 1.3)) { this.press = 0; this.canPress = false; this.pressLock = true; this.topple(false); v.multiplyScalar(.86); } }
@@ -372,7 +379,8 @@ export class RiderSim {
   lead(A) { const v = this.vel, x = v.x - A.v.x, y = v.y - A.v.y, z = v.z - A.v.z; if (x || y || z) A.at.forEach((o, j) => { const t = (A.end * M.ARC.f[j] - this.airT) * A.w; if (t > 0) { o.x += x * t; o.y += y * t; o.z += z * t; } }); }
   hangArc(off) {
     const A = this.arc, v = this.vel; if (!A) return; const w = clamp(1 - (off - .11) / .24) * clamp((v.length() - 19) / 8); A.w = w; if (!w) return; A.v = v.clone(); A.end = this.ttl + this.airT; const h = 1 / 40; let { x, y, z } = this.pos, vx = v.x, vy = v.y, vz = v.z, t = 0, j = 0;
-    while (j < M.ARC.n && t < 6) { t += h; const hs = Math.hypot(vx, vz), k = hs > TUNE.softCap ? 1 - this.over(hs) * .6 * h / hs : 1; vx *= k; vz *= k; vy -= TUNE.gAir * h; x += vx * h; y += vy * h; z += vz * h; if (t >= this.ttl * M.ARC.f[j]) { const o = A.at[j++]; o.x = lerp(o.x, x, w); o.y = lerp(o.y, y + .9, w); o.z = lerp(o.z, z, w); } }
+    const pull = A.bend * M.ARC.bend(this.ttl);
+    while (j < M.ARC.n && t < 6) { t += h; const hs = Math.hypot(vx, vz), k = hs > TUNE.softCap ? 1 - this.over(hs) * .6 * h / hs : 1, a = pull * h / hs, c = Math.cos(a) * k, s = Math.sin(a) * k, ox = vx; vx = ox * c - vz * s; vz = ox * s + vz * c; vy -= TUNE.gAir * h; x += vx * h; y += vy * h; z += vz * h; if (t >= this.ttl * M.ARC.f[j]) { const o = A.at[j++]; o.x = lerp(o.x, x, w); o.y = lerp(o.y, y + .9, w); o.z = lerp(o.z, z, w); } }
   }
   latePop(dt, I) {
     const h = this.hang; h.t += dt; if (I.jump && h.t < .2) return; this.hang = null;
@@ -399,7 +407,7 @@ export class RiderSim {
     return true;
   }
 
-  clearAir() { this.hang = null; this.spin = 0; this.flip = 0; this.grabTime = 0; this.grabName = ''; this.tweak = 0; this.airSupers = []; this.airT = 0; }
+  clearAir() { this.hang = null; this.spin = 0; this.flip = 0; this.grabTime = 0; this.grabName = ''; this.tweak = 0; this.airSupers = []; this.airT = 0; this.flick = null; this.flicked = []; }
   takeoff(ws, wf, charge) {
     if (this.press) this.endPress();
     if (!charge && !this.rail && !this.input.jump) this.hold(this.input, true);
@@ -441,7 +449,8 @@ export class RiderSim {
     this.signatureTrick(dt, I);
 
     // Grabs
-    this.grabNow = this.super ? 0 : I.grabs;
+    if (this.flick && (this.flick.t += dt) >= this.flick.T) { this.flicked.push(this.flick.i); this.flick = null; this.emit('caught'); }
+    this.grabNow = this.super || this.flick ? 0 : I.grabs;
     if (this.grabNow) {
       this.grabTime += dt; this.grabName = this.nameGrab(I.grabs); if (I.boost) this.tweak += dt;
     }
@@ -459,7 +468,7 @@ export class RiderSim {
     const late = this.ttl < .3 && busy && !this.overRail; if (late) { this.wFlip *= Math.exp(-7 * dt); }
     if (late || !busy && !this.overRail && (near || this.airT > .15 && Math.abs(this.wSpin) + Math.abs(this.wFlip) < 1.2)) {
       this.landingPose(q2);
-      const ang = this.q.angleTo(q2), k = near ? 7 + st.guts * .5 : this.steers && I.drift ? 5 : 1.8; // while steering the nose follows the flight
+      const ang = this.q.angleTo(q2), k = near ? 7 + st.guts * .5 : this.steers && (this.dr || this.free) ? 5 : 1.8; // while steering the nose follows the flight
       this.q.slerp(q2, Math.min(1, dt * k * (ang < 2.1 ? 1 : .45)));
     }
     if (this.overRail && !busy && Math.abs(this.wFlip) < 1.5) { // over a rail the board settles along it or across it, whichever is nearer
@@ -477,14 +486,14 @@ export class RiderSim {
   }
   /** The player bends the flight: a little along with every spin, a lot while holding drift. Speed stays as it is, only the way changes. */
   airTurn(dt, hs, I) {
-    if (!this.steers || this.plain || this.inPipe || hs < 1 || Math.abs(I.steer) < .1 || (this.overRail && !I.drift)) return; // a quarter turn for a boardslide must not lead away from the rail
-    const push = (I.drift ? TUNE.airSteerFull : TUNE.airSteer * (1 - .5 * clamp(Math.abs(this.wSpin) / TUNE.spinTop))) * (.85 + this.stats.air * .03), a = I.steer * Math.min(push / hs, 1.1) * dt, c = Math.cos(a), s = Math.sin(a);
+    if (!this.steers || this.plain || this.inPipe || hs < 1 || Math.abs(I.steer) < .1 || (this.overRail && !this.dr)) return; // a quarter turn for a boardslide must not lead away from the rail
+    const F = TUNE.free, push = (this.free ? F.air * (1 - F.airSpin * clamp(Math.abs(this.wSpin) / TUNE.spinTop)) : this.dr ? TUNE.airSteerFull : TUNE.airSteer * (1 - .5 * clamp(Math.abs(this.wSpin) / TUNE.spinTop))) * (.85 + this.stats.air * .03), a = I.steer * Math.min(push / hs, 1.1) * dt, c = Math.cos(a), s = Math.sin(a);
     for (const v of [this.vel, this.airRight]) { const x = v.x; v.x = x * c - v.z * s; v.z = x * s + v.z * c; } // flips go over the new way ahead
   }
   /** Off a halfpipe wall the rider comes down just under the lip they left, also where the pipe bends. Holding drift takes them across to the other wall. */
   pipeGuide(dt, I) {
-    if (!this.inPipe || M.pipeAt(this.s) < .3) return; if (I.drift && !this.crossing && this.airT < .5 && this.ttl > 1.3) this.crossing = true;
-    const aim = this.steers && I.drift ? I.steer * 7 : 0, a = M.headAt(this.s), to = clamp((this.crossing ? -this.inPipe * 11.5 : this.inPipe * PIPE_LAND) + aim, -PIPE_LAND, PIPE_LAND); // drift and the stick: come down further in
+    if (!this.inPipe || M.pipeAt(this.s) < .3) return; if (this.dr && !this.crossing && this.airT < .5 && this.ttl > 1.3) this.crossing = true;
+    const aim = this.steers && this.dr ? I.steer * 7 : 0, a = M.headAt(this.s), to = clamp((this.crossing ? -this.inPipe * 11.5 : this.inPipe * PIPE_LAND) + aim, -PIPE_LAND, PIPE_LAND); // drift and the stick: come down further in
     v2.set(Math.cos(a), 0, Math.sin(a)); const want = clamp((to - this.p) / Math.max(this.ttl, .2), -16, 16); this.vel.addScaledVector(v2, (want - this.vel.dot(v2)) * (1 - Math.exp(-(this.crossing ? 5 : 9) * dt)));
   }
   /** Bend a long air back toward the course when it would land off the piste. */
@@ -494,6 +503,11 @@ export class RiderSim {
     const W = M.widthAt(this.landS) - 5, over = Math.abs(this.landP) - W; if (over < 0) return;
     const a = -Math.sign(this.landP) * clamp(over / 8) * TUNE.airAssist * lerp(.2, 1, this.plain ? 1 : this.help) * dt, c = Math.cos(a), s = Math.sin(a), v = this.vel, x = v.x;
     v.x = x * c - v.z * s; v.z = x * s + v.z * c;
+  }
+  /** A flip trick: the board leaves the feet and turns. Where the stick points picks the kind, straight ahead is a kickflip. */
+  kick(I) {
+    if (this.flick || this.super || this.grabNow || this.airT < .06 || this.plain) return; const x = I.steer, y = I.pitch, i = Math.abs(y) > .4 && Math.abs(y) >= Math.abs(x) ? (y > 0 ? 2 : 3) : x > .4 ? 1 : 0;
+    this.flick = { i, t: 0, T: TUNE.flick[i].t }; this.emit('flick', { i });
   }
   /** Signature tricks: Fuse lit + boost + grab, in the air or on a rail. */
   signatureTrick(dt, I) {
@@ -534,10 +548,10 @@ export class RiderSim {
     const n = this.n, up = v1.set(0, 1, 0).applyQuaternion(this.q), tilt = Math.acos(clamp(up.dot(n), -1, 1));
     const impact = -v.dot(n);
     const limit = 1.12 + this.stats.guts * .035;
-    const late = (this.super && !this.super.done) || (this.grabNow && this.airT > .5 && this.tweak > 0 && this.input.boost);
+    const loose = !!this.flick, late = loose || (this.super && !this.super.done) || (this.grabNow && this.airT > .5 && this.tweak > 0 && this.input.boost);
     this.grabNow = 0;
     if (this.airT > .35 && (tilt > limit || late) && this.cat) { this.cat = false; this.f.copy(v).addScaledVector(n, -v.dot(n)).normalize(); basis(n, this.f, this.q); this.emit('cat'); }
-    else if (this.airT > .35 && (tilt > limit || late)) { this.super = null; this.crash(late ? 'Let go of the board before landing' : 'Land board down'); return; }
+    else if (this.airT > .35 && (tilt > limit || late)) { this.super = this.flick = null; this.crash(loose ? 'The board was still turning' : late ? 'Let go of the board before landing' : 'Land board down'); return; }
     this.super = null; this.mode = 'ground'; this.landT = 0; this.canPress = true; this.reverted = this.airT < .35; this.edgeT = 0;
     const sp = v.length(); v.addScaledVector(n, impact);
     // Steep landings turn the drop into speed
@@ -564,18 +578,19 @@ export class RiderSim {
     if (flips) { parts.push(['', '', 'Double ', 'Triple ', 'Quad '][Math.min(flips, 4)] + (this.flip > 0 ? 'Frontflip' : 'Backflip')); pts += 520 * Math.pow(flips, 1.55); }
     if (half) { parts.unshift(`${half * 180}`); pts += 110 * Math.pow(half, 1.45); }
     if (half && flips) pts *= 1.2;
+    for (const i of this.flicked) { const f = TUNE.flick[i], n = this.reps['*' + f.name] = (this.reps['*' + f.name] || 0) + 1; parts.push(f.name); pts += f.pts * Math.max(.2, .8 ** (n - 1)); } // the same flip over and over is worth less and less
     if (this.airSupers.length) { for (const i of this.airSupers) parts.push(SUPERS[i]); pts += this.superPts(); }
     if (this.crossing) { parts.push('Transfer'); pts += 380; }
     if (this.grabTime > .22) { parts.push((this.tweak > .25 ? 'Tweaked ' : '') + this.grabName); pts += 120 + Math.min(this.grabTime, 3) * 330 + Math.min(this.tweak, 2.5) * 260; }
     if (!parts.length) { if (this.airT < 1.4) return false; parts.push('Big Air'); }
     pts += Math.max(0, this.airT - .8) * 130; if (clean) pts *= 1.15;
-    this.addTrick(parts.join(' '), pts); return true;
+    const names = this.flicked.map(i => TUNE.flick[i].name); this.addTrick(parts.join(' '), pts, parts.filter(p => !names.includes(p)).join(' ')); return true; // a flip in front does not make an old trick new
   }
   /** Live label for the HUD while airborne. */
   airLabel() {
     const a = []; const half = Math.floor((Math.abs(this.spin) + .7) / Math.PI), flips = Math.floor((Math.abs(this.flip) + 1.1) / TAU);
     if (half) a.push(half * 180); if (flips) a.push((flips > 1 ? flips + '× ' : '') + (this.flip > 0 ? 'Frontflip' : 'Backflip'));
-    for (const i of this.airSupers) a.push(SUPERS[i]);
+    for (const i of this.flicked) a.push(TUNE.flick[i].name); if (this.flick) a.push(TUNE.flick[this.flick.i].name); for (const i of this.airSupers) a.push(SUPERS[i]);
     if (this.super && !this.super.done) a.push(SUPERS[this.super.i]); else if (this.grabTime > .2) a.push(this.grabName);
     return a.join(' ');
   }
@@ -624,7 +639,7 @@ export class RiderSim {
   }
   /** Coming down on a rail from a jump. */
   findRail() {
-    const v = this.vel, q = this.nearRail(1.35); if (!q || this.airT < .1) return false; const { r, d } = q;
+    const v = this.vel, q = this.nearRail(1.35); if (!q || this.airT < .1 || this.flick) return false; const { r, d } = q;
     const dx = this.pos.x - r1.x, dz = this.pos.z - r1.z, dy = this.pos.y - r1.y, l = Math.hypot(r1.tx, r1.tz) || 1;
     const along = v.x * r1.tx + v.y * r1.ty + v.z * r1.tz, fall = v.y - r1.ty * along; if (dy > .45 || dy < -.5 || fall > .6 || along < this.speed * .45 || along < 4) return false;
     const off = (-dx * r1.tz + dz * r1.tx) / l, back = this.railCd2 > 0 && this.railMem?.r === r;
@@ -803,7 +818,7 @@ export class RiderSim {
   /** The ramp just ahead or underfoot, and where its sparks hang for this rider: on the flight of a perfect jump at the speed they have now. */
   aimArc(reach = 22) {
     const k = M.kickers.find(k => k.sparks && this.s < k.s + k.len + 3 && this.s > k.s - reach && Math.abs(this.p - k.p) < k.w / 2 + (this.s < k.s ? 2.5 : .5)); if (!k) return null;
-    const v = this.vel, rel = clamp(wrapPi(Math.atan2(v.x, -v.z) - M.headAt(this.s)), -.6, .6), W = Math.max(0, k.w / 2 - .7); return { k, at: M.arcOver(k, v.length(), rel, clamp(this.p + (k.s + k.len - this.s) * Math.tan(rel), k.p - W, k.p + W), this.popFor(1) * 1.14) };
+    const v = this.vel, rel = clamp(wrapPi(Math.atan2(v.x, -v.z) - M.headAt(this.s)), -.6, .6), W = Math.max(0, k.w / 2 - .7); const bend = this.free ? M.bendOf(k) : 0; return { k, bend, at: M.arcOver(k, v.length(), rel, clamp(this.p + (k.s + k.len - this.s) * Math.tan(rel), k.p - W, k.p + W), this.popFor(1) * 1.14, bend) };
   }
   collect() {
     const P = M.pickups, A = this.arc; let lo = 0, hi = P.length; while (lo < hi) { const m = (lo + hi) >> 1; if (P[m].s < this.s - 4) lo = m + 1; else hi = m; }

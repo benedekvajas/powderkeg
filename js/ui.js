@@ -319,7 +319,7 @@ export class UI {
   /** The combo is about to pay out: show the way to carry it to the next jump. */
   keep(S, c) {
     const n = C.save.seen.kept || 0, on = n < 12 && S.mode === 'ground' && c.t < 2.1 && (S.press || S.canPress); if (S.press && !this.wasPress) { C.save.seen.kept = n + 1; } this.wasPress = !!S.press;
-    const t = !on ? '' : S.press ? 'Combo held. Balance with {lr}, let go when you jump' : S.mult > 1 ? `Hold {nose} or tap {drift} to keep ×${S.mult} until the next jump` : 'Hold {nose} or tap {drift} to carry the combo on'; const e = $('#ckeep'); if (this.cache.ck !== t + scheme()) { this.cache.ck = t + scheme(); e.innerHTML = say(t); }
+    const or = S.free ? '' : ' or tap {drift}', t = !on ? '' : S.press ? 'Combo held. Balance with {lr}, let go when you jump' : S.mult > 1 ? `Hold {nose}${or} to keep ×${S.mult} until the next jump` : `Hold {nose}${or} to carry the combo on`; const e = $('#ckeep'); if (this.cache.ck !== t + scheme()) { this.cache.ck = t + scheme(); e.innerHTML = say(t); }
   }
   deny() { const b = this.h.bar.parentElement; b.classList.remove('deny'); void b.offsetWidth; b.classList.add('deny'); }
   landed(name, pts, gain) { const h = this.h; if (!h) return; this.landT = pts ? 1.3 : .8; this.cache.a = null; h.air.textContent = name; if (pts) { const s = document.createElement('b'); s.textContent = gain || fmtNum(pts); h.air.append(s); } h.air.className = ''; void h.air.offsetWidth; h.air.className = pts ? 'land' : 'land good'; }

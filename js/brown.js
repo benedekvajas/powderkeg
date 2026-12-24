@@ -6,6 +6,8 @@ import { TUNE } from './sim.js';
 import { RUNS } from './tracks.js';
 import { clamp } from './util.js';
 
+/** Flip tricks on the button that drifts in the other modes. A trial: false takes them out everywhere. */
+export const FLIPS = true;
 export const COST = 1 / 3;                 // what an ability takes, always: a third of the bar
 export const POINTS = [10, 7, 5, 3, 2, 1]; // for each place. The last race counts double
 export const EACH = 2;                     // how many of each ability lie on the table between the races
@@ -28,17 +30,34 @@ export const P = {
   stew: [{ t: 1.7, a: 6, cap: 1.16, R: 3.2 }, { t: 2.6, a: 7, cap: 1.2, R: 4.6 }],
   plunger: [{ reach: 110, t: 1.8, a: 8, cap: 1.2, drag: .13 }, { reach: 200, t: 2.4, a: 10, cap: 1.25, drag: .26 }],
   loo: [{ n: 1, t: 2.2, keep: .84 }, { n: 2, t: 2.2, keep: .84 }],
-  salami: [{ R: 6.4, n: 1, keep: .78 }, { R: 8.6, n: 2, keep: .78 }],
+  salami: [{ R: 7, n: 1, keep: .78 }, { R: 9.4, n: 2, keep: .78 }],
 };
 const REACH = 150, SAFE = 3.2; // metres abilities can aim, seconds of peace after a hit
 PATCH.spill = { R: 2.6, life: 14 };
+
+// ---- the start: hold your pressure ----
+/** What the needle has to hit. The same for everybody in a race, never the same twice. z: where the green begins, w: how wide it is, T: seconds from empty to bursting, a: how much the needle speeds up on the way. */
+export const gaugeOf = rnd => ({ z: .42 + rnd() * .3, w: .07 + rnd() * .03, T: .8 + rnd() * .75, a: 1 + rnd() * .8 });
+export const NEAR = .1; // either side of the green
+/** Speed over the line in m/s, and seconds of push after it. */
+export const LAUNCH = { green: { v: 21, push: 1.1 }, near: { v: 18, push: .4 }, none: { v: 14, push: 0 }, burst: { v: 7, push: 0 } };
+export class Squeeze {
+  constructor(q) { this.q = q; this.t = 0; this.x = 0; this.end = ''; this.on = false; }
+  /** hold: the jump button. Letting go settles it, and so does waiting too long. */
+  step(dt, hold) {
+    if (this.end) return; if (hold) { this.on = true; this.t += dt; this.x = Math.min(1, (this.t / this.q.T) ** this.q.a); if (this.x >= 1) this.end = 'burst'; } else if (this.on) { this.on = false; if (this.x < .1) this.t = this.x = 0; /* only touched it */ else this.settle(); }
+  }
+  settle() { const { z, w } = this.q, x = this.x; this.end ||= x < .1 ? 'none' : x < z - NEAR ? 'none' : x < z ? 'near' : x <= z + w ? 'green' : x <= z + w + NEAR ? 'near' : 'burst'; return this.end; }
+  /** What a computer rider makes of it. k: skill, 0 to 1. */
+  static luck(k, rnd = Math.random) { const r = rnd(); return r < .12 + .55 * k ? 'green' : r < .5 + .4 * k ? 'near' : r < .9 + .08 * k ? 'none' : 'burst'; }
+}
 
 // ---- the match ----
 /** Seats are numbers from 0. Everything here is plain data, so it can travel between players as it is. */
 export class Match {
   constructor(n = 6, rnd = Math.random) {
     this.rnd = rnd; const deal = [...KINDS].sort((a, b) => a < b ? -1 : 1); for (let i = deal.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0;[deal[i], deal[j]] = [deal[j], deal[i]]; }
-    this.d = { race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % 6], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+    this.d = { gauge: [0, 1, 2].map(() => gaugeOf(rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % 6], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
   }
   get final() { return this.d.race === 2; }
   get over() { return this.d.places.length === 3; }
@@ -78,7 +97,7 @@ export class Brown extends Items {
   /** racers have kit: [{ id, lv }, or null]. me: the player on this machine. */
   constructor(racers, me, rnd = Math.random) {
     super(racers, me, rnd); this.spare = !!me; this.feed = []; this.most = 160;
-    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = true; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = 0; r.wait = 3 + rnd() * 2; r.swings = 0; r.gas = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
+    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = 0; r.wait = 3 + rnd() * 2; r.swings = 0; r.gas = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
   }
   /** How much of the bar is there: the Fuse, or what is left of a lit one. */
   bar(S) { return S.od > 0 ? S.det > 0 ? 1 : S.od / TUNE.litTime : S.meter; }
@@ -97,7 +116,7 @@ export class Brown extends Items {
     if (id === 'ball') to.forEach((x, i) => { this.shoot(r, x, 'ball'); const b = this.shots.at(-1); b.T += i * .22; b.lv = k.lv; });
     if (id === 'lax') { r.trail = new Set(); r.lax = q.t; r.laxLv = k.lv; r.drop = .5; }
     if (id === 'stew') { S.push = { t: q.t, a: q.a, cap: q.cap }; r.gas = q.t; r.gasLv = k.lv; r.drop = 0; r.stink = new Set(); }
-    if (id === 'salami') { r.swing = .5; r.swung = false; r.swings = q.n - 1; r.reach = q.R; }
+    if (id === 'salami') { S.shoveT = .5; r.swing = .5; r.swung = false; r.swings = q.n - 1; r.reach = q.R; }
     if (id === 'plunger') for (const x of to) { this.lines.push({ id: ++this.id, r, to: x, t: 0, T: .55, on: false, q }); this.near(x); }
     if (id === 'loo') to.forEach((x, i) => { this.loos.push({ id: ++this.id, r, to: x, t: -i * .25, T: 1.5, x: 0, y: 0, z: 0 }); this.near(x); });
     return true;
@@ -143,7 +162,7 @@ export class Brown extends Items {
       if (S.oob > 0) r.off = true; else if (r.off) { r.off = false; this.clean(S); r.lax = r.gas = r.swing = r.swings = 0; } if (S.choke > 0 && S.mode === 'ground') S.vel.multiplyScalar(1 - .12 * dt);
       if (r.lax > 0) { r.lax -= dt; if ((r.drop -= dt) <= 0) { r.drop = .16; if (S.mode === 'ground') { const w = P.lax[r.laxLv - 1].wide; for (const o of w ? [-w, w] : [0]) this.leave(r, 'brown', 1.6, o, r.trail); S.emit('squirt'); } } }
       if (r.gas > 0) { r.gas -= dt; if ((r.drop -= dt) <= 0) { r.drop = .2; this.leave(r, 'cloud', 2, 0, r.stink, P.stew[r.gasLv - 1].R); } }
-      if (r.swing > 0) { r.swing -= dt; if (r.swing < .3 && !r.swung) { r.swung = true; let n = 0; for (const x of this.racers) if (x !== r && x.sim.pos.distanceTo(S.pos) < r.reach && (x.net || this.strike(x, r, 'salami'))) n++; S.emit('slap', { n }); } if (r.swing <= 0 && r.swings > 0) { r.swings--; r.swing = .5; r.swung = false; } }
+      if (r.swing > 0) { r.swing -= dt; if (r.swing < .3 && !r.swung) { r.swung = true; let n = 0; for (const x of this.racers) if (x !== r && x.sim.pos.distanceTo(S.pos) < r.reach && (x.net || this.strike(x, r, 'salami'))) n++; S.emit('slap', { n }); } if (r.swing <= 0 && r.swings > 0) { r.swings--; S.shoveT = r.swing = .5; r.swung = false; } }
     }
     this.fly(dt); this.pull(dt); this.drop(dt); this.floor(dt); if (this.me) this.watch(this.me);
   }

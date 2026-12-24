@@ -234,7 +234,11 @@ export class RiderModel {
     bd.rot.setFromAxisAngle(X, p.tip).multiply(q.setFromAxisAngle(Z, p.tilt)); bd.pos.copy(PIVOT).sub(a.copy(PIVOT).applyQuaternion(bd.rot));
     const gp = rail ? (sup >= 0 ? 0 : S.railStyle === 'Nosepress' ? 1 : S.railStyle === 'Tailpress' ? -1 : 0) : air ? 0 : press; this.pr = damp(this.pr, gp * (S.switch ? -1 : 1), 12, dt);
     if (Math.abs(this.pr) > .01 && sup < 0) { q.setFromAxisAngle(X, this.pr * -.24); bd.pos.applyQuaternion(q).y += .13 * Math.abs(this.pr); bd.rot.premultiply(q); }
-    strapped(foot, bd); hold.pos.copy(bd.pos); hold.rot.copy(bd.rot); whole.identity(); lean.pos.set(0, 0, 0); lean.rot.identity();
+    strapped(foot, bd); hold.pos.copy(bd.pos); hold.rot.copy(bd.rot);
+    if (S.flick && air && !show) { // a flip trick: the feet let go and tuck, the board turns underneath
+      const k = S.flick, w = clamp(k.t / k.T), up = Math.sin(w * Math.PI), turn = TAU * (w * w * (3 - 2 * w)), i = k.i, h = [.42, .42, .62, .24][i] * up; p.hips.y += .1 * up; p.fold += .16 * up; for (const f of foot) f.pos.y += h; bd.pos.y -= .06 * up; for (const q of p.hand) { q.reach.y += .22 * up; q.reach.x += .12 * up; }
+      if (i === 2) bd.pos.y += .3 * up; bd.rot.multiply(q.setFromAxisAngle(i === 3 ? Y : i === 2 ? X : Z, i === 1 ? -turn : turn));
+    } whole.identity(); lean.pos.set(0, 0, 0); lean.rot.identity();
     const env = sup >= 0 ? smooth(0, .16, u) * (1 - smooth(.86, 1, u)) : 0; if (sup >= 0) this.signature(sup, u, env, p, t);
 
     // ---- where the rider stands: flips turn around the body, not the board ----

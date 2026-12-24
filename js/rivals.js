@@ -27,11 +27,11 @@ export class Rivals {
   }
   /** A name over every rival, red once they are after you. */
   tag(r) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 80; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.center.set(.5, 0); s.renderOrder = 6; const o = { c, t, s, k: '' }; this.paint(r, o); return o;
+    const c = document.createElement('canvas'); c.width = this.g.ev.brown ? 400 : 256; c.height = 80; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.center.set(.5, 0); s.renderOrder = 6; const o = { c, t, s, k: '' }; this.paint(r, o); return o;
   }
   paint(r, o = r.tag) {
-    const k = r.wind > 0 ? 'w' : r.mood > 0 ? 'm' : 'n'; if (o.k === k) return; o.k = k; const x = o.c.getContext('2d'); x.clearRect(0, 0, 256, 80); x.font = '34px "Dela Gothic One", Impact, sans-serif'; x.textBaseline = 'middle'; const n = r.def.name + (k === 'w' ? '!' : ''), w = x.measureText(n).width, W = w + (k === 'n' ? 30 : 74), X = 128 - W / 2;
-    x.fillStyle = k === 'w' ? '#ffd93b' : k === 'm' ? '#d41f12' : 'rgba(6,22,32,.78)'; x.beginPath(); x.roundRect(X, 10, W, 54, 10); x.fill(); x.fillStyle = k === 'w' ? '#1a0a05' : '#fff'; x.textAlign = 'right'; x.fillText(n, X + W - 15, 38);
+    const k = r.wind > 0 ? 'w' : r.mood > 0 ? 'm' : 'n', kit = this.g.ev.brown ? r.kit.filter(Boolean) : [], pics = kit.map(q => this.g.brown.badge(q.id)), id = k + kit.map((q, i) => q.id + q.lv + (pics[i] ? 1 : 0)); if (o.k === id) return; o.k = id; const x = o.c.getContext('2d'), M = o.c.width / 2; x.clearRect(0, 0, M * 2, 80); x.font = '34px "Dela Gothic One", Impact, sans-serif'; x.textBaseline = 'middle'; const n = r.def.name + (k === 'w' ? '!' : ''), w = x.measureText(n).width, W = w + (k === 'n' ? 30 : 74) + kit.length * 54, X = M - W / 2;
+    x.fillStyle = k === 'w' ? '#ffd93b' : k === 'm' ? '#d41f12' : 'rgba(6,22,32,.78)'; x.beginPath(); x.roundRect(X, 10, W, 54, 10); x.fill(); x.fillStyle = k === 'w' ? '#1a0a05' : '#fff'; x.textAlign = 'right'; x.fillText(n, X + W - 15 - kit.length * 54, 38); pics.forEach((p, i) => { const px = X + W - 8 - (kit.length - i) * 54; x.fillStyle = '#0b0e1acc'; x.beginPath(); x.roundRect(px, 14, 50, 46, 8); x.fill(); if (p) x.drawImage(p, px + 5, 17, 40, 40); if (kit[i].lv > 1) { x.fillStyle = '#ffe14d'; x.fillRect(px + 4, 55, 42, 4); } }); // what they carry
     if (k !== 'n') { x.translate(X + 28, 38); x.beginPath(); x.moveTo(0, -20); x.bezierCurveTo(14, -6, 13, 2, 11, 9); x.bezierCurveTo(8, 21, -9, 21, -11, 8); x.bezierCurveTo(-13, 0, -7, -4, -6, -10); x.bezierCurveTo(-2, -7, 0, -12, 0, -20); x.fill(); x.setTransform(1, 0, 0, 1, 0, 0); }
     o.t.needsUpdate = true;
   }
@@ -70,7 +70,7 @@ export class Rivals {
     // Riders coming up from behind get a marker at the bottom edge, so nobody arrives unannounced
     const M = this.me.sim, back = this.race && !this.g.finished ? this.R.filter(r => r.sim.oob <= 0 && !r.done && M.s - r.sim.s > 1.5 && M.s - r.sim.s < 45).sort((a, b) => b.sim.s - a.sim.s).slice(0, 2) : [];
     this.g.ui.behind(back.map(r => ({ id: r.def.id, name: r.def.name, d: Math.round(M.s - r.sim.s), x: clamp((r.sim.p - M.p) / 9, -1, 1), near: clamp(1 - (M.s - r.sim.s) / 45), mad: r.mood > 0 || r.wind > 0, fast: r.sim.speed > M.speed + .5 })));
-    for (const r of this.R) { const o = r.tag, p = r.view || r.sim.pos, d = p.distanceTo(cam.position), on = r.model.group.visible && d > 4 && d < (r.mood > 0 ? 75 : 42) && r.sim.oob <= 0; o.s.visible = on; if (!on) continue; this.paint(r); const k = Math.max(d, 9) * (r.wind > 0 ? .15 : .105); o.s.scale.set(k, k * 80 / 256, 1); o.s.position.set(p.x, p.y + 2.15, p.z); o.s.material.opacity = clamp((d - 4) / 3) * (r.mood > 0 ? 1 : clamp((42 - d) / 14)); }
+    for (const r of this.R) { const o = r.tag, p = r.view || r.sim.pos, d = p.distanceTo(cam.position), on = r.model.group.visible && d > 4 && d < (r.mood > 0 ? 75 : 42) && r.sim.oob <= 0; o.s.visible = on; if (!on) continue; this.paint(r); const k = Math.max(d, 9) * (r.wind > 0 ? .15 : .105); o.s.scale.set(k * o.c.width / 256, k * 80 / 256, 1); o.s.position.set(p.x, p.y + 2.15, p.z); o.s.material.opacity = clamp((d - 4) / 3) * (r.mood > 0 ? 1 : clamp((42 - d) / 14)); }
   }
   /** After the race: grudges carry over to the next one, old ones fade. */
   finish(place, table) {

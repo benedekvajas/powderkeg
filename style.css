@@ -269,3 +269,10 @@ svg.ps { width: 1.75em !important; height: 1.75em !important; min-height: 0 !imp
 @media (min-height: 960px) and (min-width: 1700px) { .brscore { zoom: 1.28; } .brdeal { zoom: 1.12; } .brdraft { zoom: 1.08; } .brmain { zoom: 1.12; } }
 #hud.boxed #call { top: 14.5%; font-size: clamp(20px, 2.7vw, 42px); }
 .brown #call { text-shadow: 0 0 3px #14102a, 0 0 10px #14102a, 0 2px 14px #14102acc; }
+/* the pressure gauge at the start */
+#gauge { display: none; } #gauge.on { display: grid; justify-items: center; left: 63%; z-index: 7; bottom: 26px; transform: translateX(-50%); width: clamp(300px, 31vw, 520px); text-shadow: none; } #gauge svg { width: 100%; display: block; margin-top: -4px; }
+#gauge > b { font: 400 clamp(19px, 1.65vw, 28px)/1.2 var(--disp); background: #0b0e1ae0; padding: 8px 18px 10px; white-space: nowrap; display: flex; align-items: center; gap: 9px; } #gauge > strong { position: absolute; bottom: -4px; font: 400 clamp(22px, 2.1vw, 36px)/1.1 var(--disp); padding: 8px 20px 10px; white-space: nowrap; background: #0b0e1a; color: #fff; } #gauge > strong:empty { display: none; }
+#gauge :is(.tight, .glad, .oops) { display: none; } #gauge.up .tight { display: block; } #gauge:is(.up, .green, .near, .burst) .calm { display: none; } #gauge:is(.green, .near) .glad { display: block; } #gauge.burst .oops { display: block; } #gauge.green > strong { background: #1fe08a; color: #06231a; animation: slothit2 .3s; } #gauge.near > strong { background: #ffc21a; color: #1a1005; } #gauge.burst > strong { background: #7a4a1c; } @keyframes slothit2 { from { transform: scale(1.35); } }
+#gauge.gone { opacity: 0; transition: opacity .5s .35s; }
+.squeezing :is(#slots, #fuse, #speed, #rival, #zone, #combo, #tip, #kit, #touch) { visibility: hidden; }
+.brrules.match { margin-top: 20px; } .brrules.match .brpts { margin-top: 12px; }

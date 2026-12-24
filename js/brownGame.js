@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import * as M from './mountain.js';
 import * as C from './career.js';
 import * as In from './input.js';
-import { Match, Brown, KIT, KINDS, COST } from './brown.js';
+import { Match, Brown, KIT, KINDS, COST, FLIPS, Squeeze, LAUNCH } from './brown.js';
 import { RUNS } from './tracks.js';
 import { clamp } from './util.js';
 import { goggles } from './brownView.js';
+import { ICON } from './icons.js';
 
 /** Everybody rides with the same numbers, so only riding and picking decide. */
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
@@ -40,13 +41,34 @@ export class BrownRun {
       const d = this.def(i), n = this.name(i); let r = pl; if (i !== this.mine) r = g.add({ ...d, name: n, full: s.n || d.full }, EVEN, ev.from, 0, s.b ? { skill: s.k, style: s.y, seed: s.s + ev.race, aggro: .12 } : null); else if (s.n) pl.def = { ...pl.def, name: n, full: n };
       r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.sim.reset(ev.from, X[i]); r.pp.copy(r.sim.pos); return r;
     });
-    this.first = 0; this.left = 0; return this.rules = new Brown(g.racers, pl);
+    this.sq = new Squeeze(this.m.d.gauge[ev.race]); this.sqN = 0; this.first = 0; this.left = 0; return this.rules = new Brown(g.racers, pl);
+  }
+  /** The countdown: hold the jump button and let go in the green. */
+  squeeze(dt, hold) {
+    const Q = this.sq, A = this.g.audio, was = Q.end; if (this.g.countT < 4.4) Q.step(dt, hold); this.g.ui.gauge(Q); const n = Math.floor(Q.x * 14); if (n > this.sqN) { A.fx('pick', .45, 0, n); In.rumble(.05 + Q.x * .3, Q.x * .4, 60); } this.sqN = n; if (Q.end && !was) this.squeezed(Q);
+  }
+  squeezed(Q) {
+    const A = this.g.audio, me = this.g.me; if (Q.end === 'green') { A.fx('perfect'); A.fx('cheer', .8); In.rumble(.3, .9, 160); } if (Q.end === 'near') A.fx('clean', .8); if (Q.end === 'none') A.fx('toot', .7);
+    if (Q.end === 'burst') { A.fx('fartbig', 1); setTimeout(() => A.fx('wet', 1), 260); setTimeout(() => A.fx('haha', .9), 700); In.rumble(1, .4, 700); this.g.shake = .7; this.leak(me, 60); }
+  }
+  /** A start that went wrong. */
+  leak(r, n) { const S = r.sim; for (let i = 0; i < n; i++) { const c = i % 3 ? BROWN : GAS; this.g.fx.snow.add(S.pos.x - S.f.x * .3, S.pos.y + .7, S.pos.z - S.f.z * .3, -S.f.x * (2 + Math.random() * 5) + (Math.random() - .5) * 5, 1 + Math.random() * 3, -S.f.z * (2 + Math.random() * 5) + (Math.random() - .5) * 5, .2 + Math.random() * .3, 1, c.r, c.g, c.b, .95, 11, 1.4); } }
+  /** GO: everybody leaves together, but not equally fast. */
+  launch() {
+    const g = this.g, Q = this.sq; if (!Q.end) { Q.settle(); if (Q.end !== 'none') this.squeezed(Q); } for (const r of this.R) {
+      const S = r.sim, how = r === g.me ? Q.end : r.net ? r.start || 'none' : Squeeze.luck(this.seats[r.seat].k), L = LAUNCH[how]; r.began = how; S.vel.copy(S.f).multiplyScalar(L.v); S.strip = L.push; if (how === 'burst' && r !== g.me) { this.leak(r, 30); g.audio.fx('fartlong', .5); } if (how === 'green') g.fx.puff(S.pos, 30, 8, .8, S.vel, 5);
+    }
+    if (Q.end === 'green') { g.audio.fx('strip'); g.kick = 1; } g.ui.gauge(Q, true); setTimeout(() => { if (this.sq === Q) g.ui.gauge(null); }, 900);
   }
   /** Riders from first to last, right now. */
   order() { return [...this.R].sort((a, b) => (a.done || 1e6 - a.sim.s) - (b.done || 1e6 - b.sim.s)); }
   step(dt) {
     const g = this.g, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
     if (this.first && !this.left && !g.finished) { g.ui.call('Time is up', 'You keep the place you are in'); g.finish(false); }
+  }
+  /** The drawing of an ability for the name over a rider, once the browser has it ready. */
+  badge(id) {
+    const B = this.badges ||= {}; let p = B[id]; if (!p) { p = B[id] = new Image(); p.src = 'data:image/svg+xml,' + encodeURIComponent(ICON[id].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" ').replaceAll('currentColor', KIT[id].color)); } return p.complete && p.naturalWidth ? p : null;
   }
   /** The race is settled: hand out the points. */
   raceOver() { this.m.finish(this.order().map(r => r.seat)); this.over = this.R.map(r => ({ tally: r.tally, t: r.done })); if (this.m.over) this.tallyUp(); this.g.ui.points(); }
@@ -60,8 +82,8 @@ export class BrownRun {
   tips(S) {
     const g = this.g, U = g.ui, me = g.me, ground = S.mode === 'ground', air = S.mode === 'air' && S.airT > .1 && S.ttl > .8, near = L => L.some(k => k.s > S.s && k.s < S.s + 60 && Math.abs((k.p ?? k.p0) - S.p) < 14), k0 = me.kit[0], can = i => this.rules.state(me, i) === 'ready', K = C.save.seen;
     const T = [['br-use', can(0), `You can pay for your ${k0 && KIT[k0.id].name}: press {a1}`], ['br-two', me.kit[1] && can(1) && K['br-use'], `Your second ability is on {a2}: ${me.kit[1] && KIT[me.kit[1].id].name}`], ['br-fuse', ground && near(M.kickers), 'Tricks fill the Fuse. Hold {jump}, let go at the lip, then spin with {lr} or grab with {grabs}'],
-      ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-boost', ground && S.meter > .5 && !S.od, 'The Fuse also pays for speed: hold {boost}'], ['drift', ground && S.speed > 18 && Math.abs(S.input.steer) > .6 && S.slide > .2, 'Too fast for a corner? Hold {drift} and steer'],
-      ['rail', ground && K.grab && near(M.rails), 'Rail ahead. {jump} just before it and come down on top. Balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'The five glowing sparks over a ramp show a perfect jump. Let go of {jump} right at the edge to get them all'], ['br-out', !!this.rules.threat, 'Read the red box: it says what is coming and how to get out of the way'], ['sig', S.od > 0, 'Fuse lit: boost is free. On a big jump, hold {boost} with {g1} for a signature trick']];
+      ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-boost', ground && S.meter > .5 && !S.od, 'The Fuse also pays for speed: hold {boost}'],
+      ['rail', ground && K.grab && near(M.rails), 'Rail ahead. {jump} just before it and come down on top. Balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'The five powder kegs over a ramp show a perfect jump. Let go of {jump} right at the edge to reach them'], ['br-bend', air && !!S.arc?.bend && S.arc.w > .5 && K.pickup, 'The kegs curve off to the side: nudge {lr} in the air to follow them'], ['br-flip', FLIPS && air && S.ttl > 1.1 && K.grab && K.pickup, 'Tap {drift} in the air for a flip trick. The board has to be back under your feet before you land'], ['br-out', !!this.rules.threat, 'Read the red box: it says what is coming and how to get out of the way'], ['sig', S.od > 0, 'Fuse lit: boost is free. On a big jump, hold {boost} with {g1} for a signature trick']];
     this.t0 = g.st.time; for (const [id, when, text] of T) if (when && U.tip(id, text)) return;
   }
   fx(r, e, me, near, pan) {

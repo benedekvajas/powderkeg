@@ -13,7 +13,7 @@ import { ICON } from './icons.js';
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
 /** How good the computer riders are. w: pace, k: skill. The five of them spread out around it. */
 export const LEVELS = { easy: { name: 'Easy', w: .8, k: .2 }, normal: { name: 'Normal', w: .89, k: .45 }, hard: { name: 'Hard', w: .97, k: .8 } };
-const LIMIT = 25; // seconds the others get once the first rider is over the line
+const LIMIT = 30; // seconds the others get once the first rider is over the line
 const KEG = 1.02, g0 = {}; // how high a rider stands on the start line
 const v = new THREE.Vector3(), WATER = { r: .35, g: .75, b: 1.15 };
 export const raceOf = i => { const t = RUNS[i]; return { id: 'brown', brown: true, type: 'race', course: t.id, zone: t.zone.id, name: t.name, from: t.from, to: t.to, goals: [], race: i }; };
@@ -43,12 +43,13 @@ export class BrownRun {
       const d = this.def(i), n = this.name(i); let r = pl; if (i !== this.mine) r = g.add({ ...d, name: n, full: s.n || d.full }, EVEN, ev.from, 0, s.b ? { skill: s.k, style: s.y, seed: s.s + ev.race, aggro: .12 } : null); else if (s.n) pl.def = { ...pl.def, name: n, full: n };
       r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.start = ''; r.hop = 0; r.sim.reset(ev.from, X[i]); r.keg = r.sim.pos.clone(); r.began = i === this.mine ? '' : Spark.luck(s.k ?? .5); r.leave = { green: .06, near: .2, none: .55 + Math.random() * .9, burst: -1 }[r.began] ?? -1; r.sim.pos.y += KEG; r.pp.copy(r.sim.pos); return r;
     });
-    this.sq = new Spark(this.m.d.fuse[ev.race]); this.first = this.left = this.all = 0; this.held = null; this.rules = new Brown(g.racers, pl); for (const r of this.R) r.human = !this.seats[r.seat].b; return this.rules;
+    this.sq = new Spark(this.m.d.fuse[ev.race]); this.first = this.left = this.all = 0; this.held = null; this.rules = new Brown(g.racers, pl); for (const r of this.R) r.human = !this.seats[r.seat].b; ev.tutor?.ready(); return this.rules;
   }
   /** Seconds on the start line. There is no countdown: the fuse burns for as long as it burns. */
   lead() { const T = fuseOf(this.m.d.fuse[this.m.d.race]).T; return window.__manual ? T + .4 : T + (this.m.d.race ? 3.6 : 4.4); }
   /** On the start line, every frame. Everybody stands on a keg, and jumps off it when they think it is time. */
   burn(dt, hold) {
+    this.g.ev.tutor?.tick(dt); if (this.g.paused) return;
     const g = this.g, Q = this.sq, A = g.audio, left = g.countT, was = Q.end, lit = Q.lit; Q.step(left, hold); if (g.itemView) g.itemView.lit = Q.lit ? 2 : 1; if (left < Q.q.T + 1.3) { g.ui.introDone(); g.ui.fuse(Q); }
     if (Q.lit && !lit) A.fx('match'); A.hiss = Q.lit ? clamp(.35 + Q.fast / Math.max(dt, .001) * Q.q.T * .4) * (Q.fast < 1e-3 ? .3 : 1) : 0;
     if (Q.end && !was) { A.fx({ green: 'perfect', near: 'clean', none: 'low' }[Q.end]); if (Q.end === 'green') { A.fx('cheer', .8); In.rumble(.3, .9, 160); } this.off(g.me, left, Q.end); if (g.ev.net) g.net.act?.('t', this.mine, Q.end); }
@@ -66,7 +67,7 @@ export class BrownRun {
       this.blast(r, how === 'burst'); if (how === 'burst') { S.soot = 5; S.wobble = .8; if (r === g.me) S.smear = 2.4, S.stain = 'soot'; }
     }
     A.fx('kegblast'); g.shake = Q.end === 'burst' ? 1 : .55; g.flash = .3; In.rumble(1, .8, Q.end === 'burst' ? 700 : 320); if (Q.end === 'green') { A.fx('strip'); g.kick = 1; } if (Q.end === 'burst') { setTimeout(() => A.fx('cough', .9), 420); setTimeout(() => A.fx('haha', .8), 900); }
-    if (g.itemView) g.itemView.lit = 0; g.ui.fuse(Q, true); setTimeout(() => { if (this.sq === Q) g.ui.fuse(null); }, 1300);
+    if (g.itemView) g.itemView.lit = 0; g.ui.fuse(Q, true); g.ev.tutor?.launched(Q.end); setTimeout(() => { if (this.sq === Q) g.ui.fuse(null); }, 1300);
   }
   /** Fire, smoke and staves. */
   blast(r, full) {
@@ -76,6 +77,7 @@ export class BrownRun {
   /** Riders from first to last, right now. */
   order() { return [...this.R].sort((a, b) => (a.done || 1e6 - a.sim.s) - (b.done || 1e6 - b.sim.s)); }
   step(dt) {
+    if (this.g.ev.tutor) return this.g.ev.tutor.tick(dt);
     const g = this.g, N = g.ev.net && g.net, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
     if (this.first && !this.left && !this.held) { this.held = this.order(); if (!g.finished) { g.ui.call('Time is up', 'You keep the place you are in'); g.finish(false); } }
     if (!N?.race) return; const P = this.R.filter(r => N.race.seats[r.seat].p && !N.gone[r.seat]); if (!this.all && P.length && P.every(r => r.done)) this.all = t; // nobody has to wait for computer riders
@@ -99,6 +101,7 @@ export class BrownRun {
   /** The snowman falls apart. */
   thaw(r) { const g = this.g, p = v.copy(r.sim.pos).setY(r.sim.pos.y + 1), d = p.distanceTo(g.cam.position), near = d < 60; if (!near) return; g.itemView?.bit('lump', p, r.sim.vel, 9, 1, 1.3); g.fx.puff(p, r === g.me ? 34 : 20, 7, .7, r.sim.vel, 4); g.audio.fx('land', r === g.me ? .7 : .4 * clamp(1 - d / 60)); }
   tips(S) {
+    if (this.g.ev.tutor) return;
     const g = this.g, U = g.ui, me = g.me, ground = S.mode === 'ground', air = S.mode === 'air' && S.airT > .1 && S.ttl > .8, near = L => L.some(k => k.s > S.s && k.s < S.s + 60 && Math.abs((k.p ?? k.p0) - S.p) < 14), k0 = me.kit[0], can = i => this.rules.state(me, i) === 'ready', K = C.save.seen;
     const T = [['br-use', can(0), `You can pay for your ${k0 && KIT[k0.id].name}: press {a1}`], ['br-two', me.kit[1] && can(1) && K['br-use'], `Your second ability is on {a2}: ${me.kit[1] && KIT[me.kit[1].id].name}`], ['br-fuse', ground && near(M.kickers), 'Tricks fill the Fuse. Hold {jump}, let go at the lip, then spin with {lr} or grab with {grabs}'],
       ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-boost', ground && S.meter > .5 && !S.od, 'The Fuse also pays for speed: hold {boost}'],

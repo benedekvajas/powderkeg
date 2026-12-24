@@ -183,7 +183,7 @@ class Game {
     this.rivals = this.racers.length > 1 ? new Rivals(this, this.racers, pl, ev.type === 'race' && !ev.brown) : null; { const P = this.powers || this.items; if (P && !ev.brown) P.onHit = (r, by) => this.rivals.hit(r, by); }
     if (ev.id === 't-air') pl.sim.meter = .999; if (ev.type === 'slide') this.slide = new Avalanche(this.scene);
     this.cast(ev, pl, others, rnd);
-    this.lesson = 0; $('#school').hidden = true; this.gates = ev.type === 'school' ? [] : [gate(ev.from + 14, ev.type === 'free' ? 'FREERIDE' : ev.name.toUpperCase(), '#ff4b1f'), ...(ev.type === 'copy' ? [] : [gate(ev.to, 'FINISH', '#ffe14d')])]; this.gates.forEach(g => this.scene.add(g));
+    this.lesson = 0; $('#school').hidden = true; this.gates = ev.type === 'school' ? [] : [gate(ev.from + 14, ev.type === 'free' ? 'FREERIDE' : ev.name.toUpperCase(), '#ff4b1f'), ...(ev.type === 'copy' || ev.tutor ? [] : [gate(ev.to, 'FINISH', '#ffe14d')])]; this.gates.forEach(g => this.scene.add(g));
     this.st = { time: 0, place: 1, gap: 90, end: 0, cheer: 0 }; this.countT = ev.type === 'free' || ev.type === 'school' ? .6 : ev.brown ? this.brown.lead() : window.__manual ? 3.4 : 5; // test scripts expect the short countdown
     this.hold = !!ev.net; this.menu = false; this.tableChanged = false; if (ev.net) this.countT = ev.brown ? this.brown.lead() : 5; else this.audio.play(M.zoneAt(ev.from + 1).id, this.countT); this.counted = 9; this.goHeld = false; this.goAt = 9; this.slideS = ev.from - 95; this.paused = false; this.state = 'play'; this.zone = null; this.finished = false; this.caught = false;
     this.ui.hide(); this.ui.hudStart(ev, this.racers); if (ev.net) this.ui.call('Waiting for everyone to load'); setTimeout(() => { if (this.ev === ev && this.state === 'play') this.rivals?.greet(); }, this.countT * 1000 + 300); if (ev.type !== 'free' && ev.type !== 'school' && !ev.brown) this.ui.tip('quick', 'Quick start: press {jump} just before GO and hold it', 3.2); $('#touch').hidden = !this.touch; if (ev.type === 'school') { pl.sim.meter = .35; pl.sim.fillRate = 2.5; pl.sim.freeBoost = true; this.ui.lesson(0); } this.snapCam(); this.camIntro = 1; for (const r of this.racers) r.sim.events.length = 0;
@@ -221,7 +221,7 @@ class Game {
       else if (r === this.me && (this.finished || (this.demo && !this.tape))) this.auto.think(dt, sims);
       if (r === this.me && play && G && !this.finished) { if (this.demo) G.think(r, dt); else G.player(r); }
       if (play && r.done && r.sim.mode === 'ground' && (!this.items || this.ev.brown)) { const I = r.sim.input; I.pitch = -1; I.steer *= .4; I.jump = I.boost = I.drift = false; } // over the line: sit up and slide to a stop in front of the stands
-      r.sim.step(dt); if (play && this.ev.type === 'school') this.loopSchool(r.sim); else if (play && !r.done && !r.net && r.sim.s >= this.ev.to && this.ev.type !== 'copy') { r.done = st.time + (this.finished ? st.after || 0 : 0); }
+      r.sim.step(dt); if (play && this.ev.type === 'school') this.loopSchool(r.sim); else if (play && !this.ev.tutor && !r.done && !r.net && r.sim.s >= this.ev.to && this.ev.type !== 'copy') { r.done = st.time + (this.finished ? st.after || 0 : 0); }
     });
     if (sims.length > 1) interact(sims); if (play) { G?.step(dt); if (!this.finished) this.arsenal?.step(dt); if (!this.finished) this.mode?.step(dt); this.rivals?.step(dt, this.finished); if (this.ev.brown) this.brown.step(dt); }
     if (!play) { if (this.state === 'attract' && this.racers[0]?.sim.s > (M.course === M.MAIN ? M.X(8500) : (M.course.to ?? M.FINAL) - 200)) this.attract(M.course === M.MAIN ? null : M.course); return; }
@@ -476,7 +476,7 @@ class Game {
     if (this.showing) f = this.showcase(dt);
     else {
       if (!this.paused) {
-        if (this.state === 'play' && !this.finished && !this.demo) { In.read(this.me.sim.input); if (this.menu) Object.assign(this.me.sim.input, newInput()); }
+        if (this.state === 'play' && !this.finished && !this.demo) { In.read(this.me.sim.input); if (this.menu) Object.assign(this.me.sim.input, newInput()); this.ev.tutor?.mute(this.me.sim.input); }
         this.acc += dt; while (this.acc >= STEP) { this.fixed(STEP); this.acc -= STEP; const I = this.me?.sim.input; if (I && this.state === 'play') I.shove = I.fire = I.reset = false; }
         const lead = this.state === 'play' ? this.me : this.racers[0]; if (!lead) return; const a = this.acc / STEP;
         this.racers.forEach((r, i) => { // draw between physics steps so high refresh rates stay smooth

@@ -352,7 +352,8 @@ export const ARC = { n: 5, f: [.14, .3, .46, .62, .78], slow: 28, usual: 36, pus
 export function bendOf(k) {
   if (k.bend !== undefined) return k.bend; const s0 = k.s + k.len, c = {}, room = ROUTES.some(r => s0 > r.s0 - 8 && s0 < r.s1 && Math.abs(routeP(r, s0) - k.p) < 9) || rails.some(r => r.fast && r.s > s0 && r.s < s0 + 190 && Math.abs(r.p0 - k.p) < 9) ? 0 : .9; let best = 0, score = room;
   for (const sd of [1, -1, .75, -.75, .55, -.55]) { let bad = 0; for (const v of [30, 38, 46]) { const f = flight(k, v, 0, k.p, 9.3, sd), hs = f.T; for (const u of [.8, 1, 1.12]) { const q = f.at(hs * u); toCourse(q.x, q.z, c); const W = widthAt(c.s) - 4; bad += Math.max(0, Math.abs(c.p) - W - 1) * .4; if (pipeAt(c.s) > .3) bad += .3; if (u >= 1) for (let b = Math.floor(c.s / 20) - 1; b <= Math.floor(c.s / 20) + 1; b++) for (const o of obBucket.get(b) || []) if (Math.abs(o.s - c.s) < 9 && Math.abs(o.p - c.p) < 2 + o.r * o.scale) bad += .5; } }
-    const r = Math.sin(k.s * 12.9898) * 43758.5453, q = bad + ((r - Math.floor(r) > .5 ? 1 : -1) === Math.sign(sd) ? 0 : .3) + (1 - Math.abs(sd)); if (q < score) { score = q; best = sd; } }
+    const r = Math.sin(k.s * 12.9898) * 43758.5453, q = bad + ((r - Math.floor(r) > .5 ? 1 : -1) === Math.sign(sd) ? 0 : .3) + (Math.abs(k.p) > 4 && Math.sign(k.p) !== Math.sign(sd) ? .35 : 0) + (1 - Math.abs(sd)); // out first and then back in: whoever misses the turn lands on the piste, not beside it
+      if (q < score) { score = q; best = sd; } }
   return k.bend = best;
 }
 /** The flight off a ramp: ridden at speed v, `rel` away from straight on, over the lip at p, jump let go right at the edge with this much pop. */
@@ -363,7 +364,7 @@ export function flight(k, v, rel, p, pop = 9.3, side = 0) {
 }
 export function arcOver(...a) { const f = flight(...a); return (a[5] ? ARC.f2 : ARC.f).map(u => { const q = f.at(f.T * u); q.y += .9; return q; }); }
 /** Holes that the track goes through on courses where things are solid: tunnels, the skull, the way into the mountain and the big toilet. From s to `to`, w metres free to each side and h metres high. */
-const holes = () => SECTIONS.flatMap(q => [q.tunnel && { s: q.from, to: q.to, w: Math.min(14.4, q.W - 1), h: 10.4 }, q.skull && { s: q.from + 250, to: q.from + 290, w: widthAt(q.from + 268) - 4.5, h: 12.5 }, q.cone && { s: q.to - 8, to: q.to, w: 12.5, h: 10 }, q.flush && { s: q.to - 9, to: q.to + 6, w: 11, h: 9 }]).filter(Boolean);
+const holes = () => SECTIONS.flatMap(q => [q.tunnel && { s: q.from, to: q.to, w: Math.min(14.4, q.W - (q.hall ? 2.6 : 1)), h: 10.4 }, q.skull && { s: q.from + 250, to: q.from + 290, w: widthAt(q.from + 268) - 4.5, h: 12.5 }, q.cone && { s: q.to - 8, to: q.to, w: 12.5, h: 10 }, q.flush && { s: q.to - 9, to: q.to + 6, w: 11, h: 9 }]).filter(Boolean);
 /** Lay out a course: tables, features, routes, rails, obstacles and pickups. */
 function build() {
   N = LENGTH + 700;

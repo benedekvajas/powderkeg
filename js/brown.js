@@ -26,13 +26,15 @@ export const KINDS = Object.keys(KIT);
 export const price = id => (KIT[id].parts || 1) * COST;
 /** The numbers behind it, for the plain and the upgraded version. Tuned with arena.mjs. */
 export const P = {
-  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1 }],
+  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1.4 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1.4 }],
   banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2 }],
   plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }, { reach: 200, t: 3.6, a: 18, cap: 1.6, top: 17, sling: 1.8, slow: 1.6 }],
   loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: .5 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: .5 }],
   salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.7 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 2.2 }],
 };
-const REACH = 150, SAFE = 5, FLUSH = .95, WEIGH = 2.2; // metres abilities can aim, seconds of peace after a hit, how fast a weighed down rider loses speed
+/** Whoever is behind fills the Fuse faster: `more` on top of the usual at `far` metres behind the leader, nothing up to `near`. */
+export const CHASE = { near: 25, far: 250, more: 1 };
+const REACH = 150, SAFE = 8, FLUSH = .95, WEIGH = 2.2; // metres abilities can aim, seconds of peace after a hit, how fast a weighed down rider loses speed
 PATCH.peel = { R: 1.7, life: 45 };
 
 // ---- the start: the burning fuse ----
@@ -171,7 +173,8 @@ export class Brown extends Items {
   }
 
   step(dt) {
-    this.time += dt; this.meCd -= dt;
+    this.time += dt; this.meCd -= dt; let top = 0; for (const r of this.racers) if (r.sim.s > top) top = r.sim.s;
+    for (const r of this.racers) { r.chase = r.done ? 0 : clamp((top - r.sim.s - CHASE.near) / (CHASE.far - CHASE.near)) * CHASE.more; r.sim.fillRate = 1 + r.chase; }
     for (const r of this.racers) { const S = r.sim; if (!(S.heavy > 0)) continue; S.heavy -= dt; if (r.net || S.mode === 'crash' || S.oob > 0) continue; if (S.mode === 'rail') S.railV = Math.min(S.railV, lerp(S.railV, S.heavyTop, WEIGH * dt)); else { const v = Math.hypot(S.vel.x, S.vel.z); if (v > S.heavyTop) { const k = 1 - WEIGH * dt * (1 - S.heavyTop / v); S.vel.x *= k; S.vel.z *= k; } } }
     for (const r of this.racers) {
       const S = r.sim; r.cd -= dt; r.rest -= dt; for (const k of ['loo', 'smear', 'whirl', 'soot', 'snowed']) if (S[k] > 0) { const was = S[k]; S[k] = Math.max(0, was - dt); if (k === 'loo') { if (was > FLUSH && S.loo <= FLUSH) S.emit('flush'); if (!S.loo) S.emit('freed'); } }

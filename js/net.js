@@ -11,7 +11,7 @@ import { RIDERS } from './career.js';
 import { TRACKS } from './tracks.js';
 import { clamp, cleanName } from './util.js';
 
-const V = 3, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
+const V = 4, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
 const num = (x, a = -1e6, b = 1e6) => typeof x === 'number' && x >= a && x <= b ? x : 0, int = (x, n) => Number.isInteger(x) && x >= 0 && x < n ? x : -1;
 export const riderOf = id => RIDERS.find(r => r.id === id) || RIDERS[0], g = {};
 

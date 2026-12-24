@@ -1,7 +1,7 @@
 // The Keg Run's kegs over a ramp hang still. Their places come from one real jump, ridden here before the race:
 // straight up the middle, at the speed a good rider has there, let go right at the lip, and steered through the zigzag.
 import * as M from './mountain.js';
-import { RiderSim, TUNE } from './sim.js';
+import { RiderSim, TUNE, underRoof } from './sim.js';
 import { clamp, wrapPi } from './util.js';
 
 const RIDER = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 }, w = {};
@@ -17,6 +17,7 @@ function perfect(k, v) {
   const T = S.ttl, h = 1 / 120, out = []; let { x, y, z } = S.pos, vx = S.vel.x, vy = S.vel.y, vz = S.vel.z;
   for (let t = 0; out.length < F.length && t < 6; t += h) {
     const hs = Math.hypot(vx, vz), slow = hs > TUNE.softCap ? 1 - S.over(hs) * .6 * h / hs : 1, a = bend * M.ARC.pull(t / T, T) * h / hs, c = Math.cos(a) * slow, s = Math.sin(a) * slow, o = vx; vx = o * c - vz * s; vz = o * s + vz * c; vy -= TUNE.gAir * h; x += vx * h; y += vy * h; z += vz * h;
+    if (M.gates.length) { M.toCourse(x, z, w); const g = M.gates.find(g => g.s - w.s <= 170 && w.s <= g.to); if (g) { const H = M.headAt(w.s), o = { y }, u = { y: vy }; underRoof(g, w.s, Math.abs(w.p), o, u, vx * Math.sin(H) - vz * Math.cos(H)); y = o.y; vy = u.y; } }
     if (t >= T * F[out.length]) out.push({ x, y: y + .9, z });
   }
   return out;

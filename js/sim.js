@@ -69,6 +69,12 @@ export function basis(up, f, out) {
 /** nose and grind are for people: which butter (1 nose, -1 tail) and which grind (1 to 4) the hands ask for. Computer riders leave them out and use the grab bits. */
 export const newInput = () => ({ steer: 0, pitch: 0, jump: false, boost: false, drift: false, grabs: 0, nose: undefined, grind: undefined, powers: 0, shove: false, fire: false, a1: false, a2: false, reset: false });
 
+/** A flight that would go over a hole in the mountain bends down into it, and stays under the roof. Changes the height and the speed of the rider. */
+export function underRoof(g, s, a, pos, v, along) {
+  const roof = M.baseY(Math.max(s, g.s)) + g.h * Math.sqrt(Math.max(.25, 1 - (Math.min(a, g.w) / (g.w + 2.5)) ** 2)) - 2, d = g.s - s;
+  if (d <= 0) { if (pos.y > roof) { pos.y = Math.max(roof, pos.y - 30 * STEP); v.y = Math.min(v.y, 0); } return; }
+  const t = d / Math.max(along, 6), over = pos.y + v.y * t - TUNE.gAir * t * t / 2 - roof; if (t < 3.2 && over > 0) v.y -= Math.min(110, 2.2 * over / (t * t)) * STEP;
+}
 export class RiderSim {
   constructor(stats) {
     this.stats = stats; // each 0..10: speed, edge, air, spin, guts
@@ -78,7 +84,7 @@ export class RiderSim {
     this.input = newInput(); this.events = []; this.power = 1; this.rnd = rng(Math.random() * 1e9 | 0); // its own dice, so a taped run can be ridden again
     // Set from outside. help: steering help, 0 to 1: turns the nose down the course and bends long jumps back over it. steers: the stick bends the flight in the air
     this.rule = 'classic'; this.help = 1; this.steers = this.finale = this.free = this.flicks = false; // rule: 'classic' boosts while there is Fuse, 'powers' only burns it for abilities, 'burst' waits until it is full
-    this.passed = new Set(); this.wallT = 0; this.wallHit = 0;
+    this.passed = new Set(); this.wallT = 0; this.pinch = 0; this.wallHit = 0;
     this.reset(20, 0);
     this.score = 0; this.meter = 0; this.od = 0; this.charges = 0; this.det = 0; this.taken = new Set();
     this.short = false; this.shell = false; this.blast = false; this.ram = false; this.rocket = 0; this.wobble = 0; this.hitCd = 0; this.powerCd = 0; // used by the Short Fuse abilities
@@ -783,7 +789,7 @@ export class RiderSim {
   }
   /** Walls, pillars and roofs of the city. Sliding along one costs a little speed, a roof only pushes down, and flat against a wall at speed is a crash. */
   hitWalls() {
-    if (this.oob > 0) return; const v = this.vel, P = this.pos, step = v.length() * STEP, over = this.mode === 'air' && Math.abs(this.p) < M.widthAt(this.s) + 3 && P.y - M.terrain(this.s, this.p) > 3.5; // signs and beams across the piste
+    if (this.oob > 0) return; if (this.pinch > 0) { this.squeeze(); return; } const v = this.vel, P = this.pos, step = v.length() * STEP, over = this.mode === 'air' && Math.abs(this.p) < M.widthAt(this.s) + 3 && P.y - M.terrain(this.s, this.p) > 3.5; // signs and beams across the piste
     if (over) this.duck(); let px = 0, py = 0, pz = 0;
     for (const h of [.85, 1.4]) for (const ago of [.5, 0]) { // at full speed a step is longer than a pillar is thin, so look halfway as well
       if (ago && step < .35) continue; const b = STEP * ago; if (!ball(P.x - v.x * b + px, P.y - v.y * b + h + py, P.z - v.z * b + pz, .35)) continue;
@@ -798,7 +804,13 @@ export class RiderSim {
     if (!px && !py && !pz) { this.wallT = Math.max(0, this.wallT - STEP * .5); return; }
     if (this.mode === 'ground') py = 0; P.x += px; P.y += py; P.z += pz;
     if (this.mode === 'ground') { const k = v.dot(this.n); v4.copy(v).addScaledVector(this.n, -k); if (v4.lengthSq() > 1) this.f.copy(v4).normalize(); }
-    this.wallT += STEP; if (this.wallT > 1.2 && this.speed < 7) { this.wallT = 0; this.fall('Stuck'); } // wedged somewhere: back to the piste
+    this.wallT += STEP; if (this.free && this.wallT > .3 && this.speed < 7) this.pinch = .35;
+    if (this.wallT > 1.2 && this.speed < 7) { this.wallT = 0; this.fall('Stuck'); } // wedged somewhere: back to the piste
+  }
+  /** Nose against something and no speed left: slip past it, back towards the middle and down the track. */
+  squeeze() {
+    this.pinch -= STEP; const h = M.headAt(this.s), sg = -Math.sign(this.p), v = this.vel, up = v.y; v.set(Math.sin(h) * 8 + Math.cos(h) * sg * 6, up, -Math.cos(h) * 8 + Math.sin(h) * sg * 6);
+    if (this.mode === 'ground') { v4.copy(v).addScaledVector(this.n, -v.dot(this.n)); this.f.copy(v4).normalize(); v.copy(v4); }
   }
   /** Off a wall in the main mode: no crash and no standing still with the nose against it. The harder the hit, the more speed it costs, and the rider leaves along the wall, down the mountain. */
   glance(x, z, into, fast) {
@@ -831,9 +843,7 @@ export class RiderSim {
     const v = this.vel, h = M.headAt(this.s), W = M.widthAt(this.s), along = v.x * Math.sin(h) - v.z * Math.cos(h); let lim = W + 10.5, hole = false;
     for (const g of M.gates) {
       const d = g.s - this.s; if (d > 170 || this.s > g.to) continue; if (d < 100) { lim = Math.min(lim, lerp(g.w, lim, clamp(d / 100))); hole = true; }
-      if (this.mode !== 'air') continue; const roof = M.baseY(Math.max(this.s, g.s)) + g.h * Math.sqrt(Math.max(.25, 1 - (Math.min(a, g.w) / (g.w + 2.5)) ** 2)) - 2;
-      if (d <= 0) { if (this.pos.y > roof) { this.pos.y = Math.max(roof, this.pos.y - 30 * STEP); v.y = Math.min(v.y, 0); } continue; }
-      const t = d / Math.max(along, 6), over = this.pos.y + v.y * t - TUNE.gAir * t * t / 2 - roof; if (t < 3.2 && over > 0) v.y -= Math.min(110, 2.2 * over / (t * t)) * STEP;
+      if (this.mode === 'air') underRoof(g, this.s, a, this.pos, v, along);
     }
     if (a < lim - 8 || side < -.3 && !hole || this.route || M.routeNear(this.s, this.p, 6)) return;
     const sg = Math.sign(this.p), ox = Math.cos(h) * sg, oz = Math.sin(h) * sg, k = v.x * ox + v.z * oz - clamp((lim - a) * 3, -12, 60); if (k <= 0) return;

@@ -101,7 +101,7 @@ export const TRACKS = [
   },
 ];
 for (const t of TRACKS) t.to = t.sections.slice(0, -1).reduce((a, s) => a + s.len, 0);
-export const trackOf = id => TRACKS.find(t => t.id === id) || RUNS.find(t => t.id === id);
+export const trackOf = id => TRACKS.find(t => t.id === id) || RUNS.find(t => t.id === id) || (id === 'run-hill' ? HILL : undefined);
 /** The race event for a track. */
 export const itemRace = t => ({ id: 'item-' + t.id, items: true, course: t.id, type: 'race', zone: t.zone.id, name: t.name, from: t.from, to: t.to, skill: .55, goals: [] });
 
@@ -110,45 +110,71 @@ export const itemRace = t => ({ id: 'item-' + t.id, items: true, course: t.id, t
 const look = (id, o) => { const t = trackOf(id); return { ...o, art: id, plain: true, solid: true, gaps: 1, bends: 1, color: t.color, zone: t.zone, song: t.song, pal: t.pal, tube: t.tube, keys: t.keys, words: t.words, from: 20 }; };
 export const RUNS = [
   look('bone', {
-    id: 'run-bone', pace: [110, 110, 134, 135, 119, 165, 165, 122, 146, 123, 148], name: 'Bone Canyon', blurb: 'Wide and fast, with the biggest jumps.', good: ['ball', 'plunger'],
+    id: 'run-bone', pace: [110, 110, 134, 135, 159, 165, 165, 136, 136, 152, 152, 158, 159, 126, 126, 131, 131, 126, 134, 128, 158, 135, 125, 138, 165, 150, 159, 159, 119, 139, 140, 165, 165, 147], name: 'Bone Canyon', blurb: 'Wide and fast, with the biggest jumps.', good: ['ball', 'plunger'],
     sections: [
       S('Dig Site', 230, 17, 0, 21, {}, [K(105, -8, 'm'), K(105, 8, 'm'), PAD(120, 0, 5)]),
       S('The Rib Cage', 400, 17, 16, 22, { ribs: 1 }, [PAD(45, 0, 5), R(70, 65, -11, -8, 1.1), K(85, 9, 'm'), PAD(200, -11), K(225, 0, 'l', 14), PAD(330, -9), PAD(330, 9)]),
       S('Wishbone', 420, 18, -18, 29, { ridge: 11 }, [K(70, -17, 'm'), R(60, 80, 16, 18, 1.1), PAD(175, 17), K(195, 16, 'm'), R(190, 75, -18, -15, 1.1), PAD(290, -16), K(315, -16, 'm'), PAD(330, 16)]),
+      S('Tar Flats', 400, 16, 22, 26, {}, [K(60, -14, 'm'), K(60, 14, 'm'), PAD(75, 0, 6), K(190, 0, 'l', 14), R(185, 75, -17, -13, 1.1), R(185, 75, 17, 13, 1.1), PAD(330, -10), PAD(330, 10)]),
+      S('The Spine', 560, 18, -10, 20, {}, [LIP(314, 31), FAST(320, 190, 31, 9, 3.4), K(80, -5, 'm'), PAD(100, 8), K(205, -5, 'l'), R(200, 85, -14, -14, 1.1), PAD(365, -8), R(390, 90, -3, -10, 1.1), PAD(500, 0, 5)]),
+      S('Geyser Field', 400, 16, 28, 24, { geysers: 1 }, [ROLL(40, 215, 1.8, 36), R(70, 70, -14, -14, 1.1), R(70, 70, 14, 14, 1.1), PAD(165, 0, 6), K(290, -9, 'm'), K(290, 9, 'm'), PAD(310, 0, 5)]),
       S('Worm Hole', 460, 17, 46, 18, {}, [K(75, 5, 'm'), PAD(170, -6), R(190, 70, 7, 4, 1.1), K(235, -6, 'm'), PAD(330, 5), K(365, 0, 'm')]),
       S('Skull Drop', 420, 23, 10, 21, { skull: 1 }, [PAD(35, 0, 7), K(118, 0, 'xl', 18), R(305, 60, -9, -9, 1.1), PAD(325, 0, 5), R(305, 60, 9, 9, 1.1)]),
+      S('Rope Bridge', 320, 15, 25, 12, { L: -1, R: -1, trestle: 1 }, [R(45, 60, 0, 0, 1.1), PAD(125, -6, 3.4), PAD(125, 6, 3.4), K(165, 0, 'm'), PAD(295, 0, 4)]),
+      S('The Boneyard', 560, 18, -20, 22, { bones: 1 }, [LIP(324, -33), FAST(330, 185, -33, -8, 3.4), K(70, 8, 'm'), R(60, 75, -4, -4, 1.1), PAD(180, 10), K(215, 9, 'm'), R(300, 80, 4, 9, 1.1), K(415, 10, 'm'), PAD(440, 0, 5)]),
+      S('Museum Hall', 340, 15, 22, 15, { tunnel: 1, hall: 1 }, [R(40, 80, 0, 0, 1.1), PAD(60, -7), PAD(60, 7), K(150, -5, 's'), K(150, 5, 's'), R(215, 80, -6, -3, 1.1), PAD(250, 5)]),
+      S('Tail Whip', 440, 18, -35, 20, {}, [K(80, 7, 'm'), PAD(95, -7), R(90, 70, -9, -9, 1.1), K(215, -7, 'm'), PAD(230, 8), R(225, 75, 9, 6, 1.1), K(340, 0, 'l', 14)]),
+      S('Last Bones', 440, 19, 12, 24, { bones: 1 }, [PAD(55, -9), PAD(55, 9), K(95, -9, 'm'), K(95, 9, 'm'), R(90, 70, 0, 0, 1.2), PAD(215, 0, 6), K(255, 0, 'xl', 18)]),
       S('Camp', 360, 6, 0, 28, { camp: 1, goal: 1 }, []),
     ],
-    routes: [under('b-worm', 'Worm Hole', 'Worm Hole', 40, -1, 18, 380)],
+    routes: [high('b-spine', 'Along the Spine', 'The Spine', 62, 1, 20, 252), under('b-worm', 'Worm Hole', 'Worm Hole', 40, -1, 18, 380), high('b-yard', 'Over the Bones', 'The Boneyard', 72, -1, 22, 252)],
   }),
   look('fondue', {
-    id: 'run-fondue', pace: [109, 152, 157, 165, 160, 140, 150, 119, 165, 138, 143, 135], name: 'Mount Fondue', blurb: 'Tight and bumpy. Whatever you leave behind you, someone rides into.', good: ['banana', 'salami'],
+    id: 'run-fondue', pace: [109, 134, 134, 151, 163, 159, 136, 146, 146, 114, 138, 165, 165, 165, 134, 138, 165, 134, 134, 134, 117, 139, 124, 132, 158, 154, 133, 165, 133, 140, 165], name: 'Mount Fondue', blurb: 'Tight and bumpy. Whatever you leave behind you, someone rides into.', good: ['banana', 'salami'],
     sections: [
       S('Rind Ridge', 220, 17, 0, 18, {}, [K(100, 0, 'm', 12), PAD(150, -8), PAD(150, 8)]),
+      S('Holey Slope', 420, 18, -25, 24, { holes: 1 }, [PAD(50, 0, 6), K(90, -10, 'm'), K(90, 10, 'm'), R(85, 70, 0, 0, 1.2), PAD(205, -11), PAD(205, 11), K(240, 0, 'l', 14), R(235, 75, -16, -16, 1.1), R(235, 75, 16, 16, 1.1)]),
       S('Grater Drop', 380, 22, -15, 20, { grater: 1 }, [DROP(45, 7), PAD(90, 0, 5), R(105, 60, -9, -9, 1.1), K(120, 8, 'm'), DROP(210, 8), PAD(255, -8), K(280, 5, 'm')]),
+      S('Cracker Field', 420, 16, 20, 27, { snacks: 1 }, [K(60, 0, 'm', 12), BIG(130, -17, 2.8), BIG(130, 17, 2.8), R(165, 70, -9, -9, 1.1), R(165, 70, 9, 9, 1.1), BIG(245, 0, 2.8), PAD(250, -11), PAD(250, 11), K(295, -12, 'm'), K(295, 12, 'm')]),
+      S('The Cellar', 480, 17, 42, 19, { cellar: 1 }, [K(80, 5, 'm'), PAD(95, -7), R(190, 75, 7, 4, 1.1), K(215, -5, 'm'), PAD(310, 6), K(345, 5, 'm'), PAD(445, 0, 5)]),
       S('Fondue Gully', 420, 17, 15, 18, { snacks: 1 }, [GULLY(20, 380, 7, 130, 6.5), PAD(60, 0, 5), K(110, 0, 's', 9), PAD(200, 0, 5), K(255, 0, 's', 9), PAD(340, 0, 5)]),
       S('Fork Bridge', 560, 18, -20, 20, { forks: 1 }, [LIP(314, 31), FAST(320, 190, 31, 9, 3.4), K(70, -6, 'm'), PAD(110, 7), R(165, 75, -9, -6, 1.1), K(185, 5, 'm'), PAD(290, -8), K(320, -7, 'm'), R(400, 70, -10, -10, 1.1), PAD(440, 0, 5)]),
+      S('Melted Mile', 440, 16, 35, 22, { ice: .8, melt: 1 }, [PAD(50, -9), PAD(50, 9), R(80, 90, 0, 0, 1.2), K(90, -11, 'm'), K(90, 11, 'm'), PAD(220, 9), R(240, 90, -10, 6, 1.1), K(355, 0, 'm', 12)]),
       S('The Slopes of Doom', 360, 22, 0, 22, { cone: 1 }, [PAD(50, 0, 6), R(60, 65, -11, -11, 1.1), R(60, 65, 11, 11, 1.1), K(160, 0, 'xl', 18), PAD(310, 0, 6)]),
       S('The Crater', 360, 17, -28, 15, { tunnel: 1, crater: 1, glow: '#ff9a2e', wall: ['#c97a1e', '#a85f1c', '#d98a22', '#8f4a1a'] }, [R(50, 85, -6, -6, 1.1), PAD(70, 5), K(170, 5, 's'), PAD(200, -6), R(230, 80, 6, 4, 1.1), PAD(310, 0, 5)]),
       S('Boil Over', 300, 20, 0, 22, { melt: 1 }, [K(90, 0, 'l', 46), PIT(112, 30, 24), PAD(245, 0, 6)]),
+      S('Breadstick Pass', 560, 18, 20, 22, { sticks: 1 }, [LIP(324, -33), FAST(330, 185, -33, -8, 3.4), K(70, 9, 'm'), R(65, 75, -3, -3, 1.1), PAD(185, 9), K(220, 5, 'l'), R(215, 70, 14, 14, 1.1), PAD(395, 9), K(430, 9, 'm')]),
+      S('The Cheese Board', 440, 19, -35, 21, { holes: 1, snacks: 1 }, [PAD(50, 0, 6), K(85, -9, 'm'), R(80, 70, 8, 8, 1.1), K(205, 9, 'm'), R(200, 70, -9, -9, 1.1), PAD(300, 0, 6), K(335, 0, 'l', 14)]),
       S('Dinner Time', 360, 6, 0, 28, { feast: 1, goal: 1 }, []),
     ],
-    routes: [high('b-fork', 'The Long Fork', 'Fork Bridge', 62, 1, 20, 252)],
+    routes: [under('b-cellar', 'The Cheese Cellar', 'The Cellar', 60, -1, 19, 380), high('b-fork', 'The Long Fork', 'Fork Bridge', 62, 1, 20, 252), high('b-sticks', 'Over the Breadsticks', 'Breadstick Pass', 72, -1, 22, 252)],
   }),
   look('flush', {
-    id: 'run-flush', pace: [110, 124, 121, 126, 143, 148, 136, 142, 148, 165, 145, 119, 165, 165], name: 'Flushing Falls', blurb: 'The final. Tunnels, bathtubs and a jump down the biggest drain in the world. Counts double.', good: ['loo', 'banana'],
+    id: 'run-flush', pace: [110, 130, 130, 118, 160, 152, 144, 147, 151, 165, 151, 159, 154, 165, 141, 128, 133, 137, 153, 165, 150, 150, 145, 147, 138, 155, 165, 165, 122, 149], name: 'Flushing Falls', blurb: 'The final. Tunnels, bathtubs and a jump down the biggest drain in the world. Counts double.', good: ['loo', 'banana'],
     sections: [
       S('Spa Terrace', 230, 17, 0, 19, { town: 1 }, [K(105, -6, 'm'), PAD(120, 6), PAD(180, 0, 5)]),
+      S('The Duck Pond', 420, 15, 25, 28, { pond: 1, ice: .55 }, [K(60, -13, 'm'), K(60, 13, 'm'), PAD(70, 0, 6), BIG(125, 0, 3), R(175, 75, 0, 0, 1.2), BIG(205, -15, 3), BIG(205, 15, 3), PAD(270, -9), PAD(270, 9), K(305, 0, 'l', 14)]),
       S('Backed-Up Alley', 460, 16, 40, 17, { town: 1 }, [R(40, 70, -8, -8, 1.1), K(70, 5, 'm'), PAD(150, -6), K(195, 6, 'm'), R(210, 75, -7, -4, 1.1), PAD(300, 6), K(355, 0, 'm', 11)]),
+      S('Soap Suds', 400, 18, -5, 22, { suds: 1 }, [ROLL(35, 215, 1.9, 38), PAD(60, -8), PAD(60, 8), R(80, 80, 0, 0, 1.2), R(180, 70, -12, -12, 1.1), R(180, 70, 12, 12, 1.1), K(290, 0, 'l', 14)]),
       S('Slime Slide', 420, 20, -30, 21, { ice: .8, slime: 1 }, [PAD(50, 8), K(75, -7, 'm'), PAD(165, -9), K(195, 8, 'm'), PAD(280, 9), R(275, 75, -9, -6, 1.1), PAD(375, -6)]),
       S('The Overflow', 560, 18, 15, 20, { duct: 1 }, [LIP(314, 31), FAST(320, 190, 31, 9, 3.4), K(80, -7, 'm'), PAD(120, 6), R(170, 75, -9, -5, 1.1), K(200, 6, 'm'), PAD(290, -9), K(325, -7, 'm'), R(410, 75, -10, -8, 1.1), PAD(440, 1, 5)]),
       S('The Outfall', 330, 21, 0, 21, { outfall: 1 }, [PAD(40, 0, 6), K(95, 0, 'l', 44), PIT(117, 28, 22), R(235, 60, -9, -9, 1.1), R(235, 60, 9, 9, 1.1), PAD(260, 0, 5)]),
       S('The U-Bend', 380, 16, 38, 14, { tunnel: 1, ubend: 1, glow: '#bfe9ff', wall: ['#dfeaf0', '#c8d9e2', '#dfeaf0', '#b4cad6'], ice: .3 }, [PAD(50, 0, 5), R(80, 90, -5, -5, 1.1), K(105, 5, 's'), PAD(190, -5), R(215, 85, 5, 3, 1.1), K(245, -5, 's'), PAD(330, 0, 5)]),
+      S('The Paper Mill', 400, 17, -25, 29, { ridge: 10, rolls: 1 }, [K(70, 16, 'm'), R(60, 80, -16, -18, 1.1), PAD(175, -16), K(200, -16, 'm'), R(195, 75, 17, 15, 1.1), PAD(300, 16), K(325, 16, 'm'), PAD(330, -16)]),
+      S('Golden Falls', 400, 22, 25, 21, { gold: 1 }, [DROP(45, 6), PAD(95, 0, 6), K(130, -8, 'm'), K(130, 8, 'm'), DROP(235, 7), R(255, 70, -8, -8, 1.1), R(255, 70, 8, 8, 1.1), PAD(345, 0, 6)]),
+      S('Tank Farm', 560, 18, -15, 22, { works: 2 }, [LIP(324, -33), FAST(330, 185, -33, -8, 3.4), K(75, 7, 'm'), PAD(90, -5), R(180, 80, 2, 8, 1.1), K(205, 14, 'm'), PAD(310, 4), K(335, 8, 'm'), PAD(450, 8)]),
+      S('High Street', 400, 16, 40, 17, { town: 1 }, [R(45, 75, -6, -6, 1.1), PAD(60, 6), K(80, 6, 'm'), PAD(190, -6), K(215, -5, 'm'), R(205, 80, 8, 5, 1.1), K(330, 0, 'm', 11)]),
       S('The Big Flush', 330, 22, 10, 19, { flush: 1 }, [PAD(45, -6), PAD(45, 6), R(65, 60, 0, 0, 1.2), PAD(170, 0, 6), K(215, 0, 'l', 16)]),
       S('Wash Up', 360, 6, 0, 28, { pond: 2, goal: 1 }, []),
     ],
-    routes: [under('b-sewer', 'The Sewer', 'Backed-Up Alley', 55, -1, 17, 370), high('b-duct', 'The Overflow', 'The Overflow', 62, 1, 20, 252)],
+    routes: [under('b-sewer', 'The Sewer', 'Backed-Up Alley', 55, -1, 17, 370), high('b-duct', 'The Overflow', 'The Overflow', 62, 1, 20, 252), high('b-tanks', 'Over the Tanks', 'Tank Farm', 72, -1, 22, 252)],
   }),
 ];
+/** Where the tutorial is ridden: ramps, a rail and kegs, the first ramp with kegs straight ahead and the others in a zigzag. */
+export const HILL = look('bone', {
+  id: 'run-hill', pace: [112, 126, 130, 130], name: 'Practice Hill', blurb: '', good: [],
+  sections: [S('Practice Hill', 900, 20, 0, 21, {}, [{ ...K(130, 0, 'm', 13), bend: 0 }, { ...K(290, 0, 'l', 15), bend: 1 }, R(450, 70, -8, -8, 1.1), K(455, 7, 'm'), { ...K(600, 0, 'l', 15), bend: -1 }, R(760, 80, 8, 8, 1.1), R(760, 80, -8, -8, 1.1)]), S('Lodge', 420, 24, 0, 16, { camp: 1, goal: 1 }, [])],
+  routes: [],
+});
 export const runOf = id => RUNS.find(t => t.id === id);
-for (const t of RUNS) t.to = sectionStart(t, t.sections.find(s => s.goal).name); // the line is where the last slope ends
+for (const t of [...RUNS, HILL]) t.to = sectionStart(t, t.sections.find(s => s.goal).name); // the line is where the last slope ends

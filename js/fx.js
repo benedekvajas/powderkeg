@@ -3,14 +3,27 @@ import * as THREE from 'three';
 import * as M from './mountain.js';
 import { clamp, lerp, rng, TAU } from './util.js';
 
+/** Soft bumps that repeat: r large, g fine, b and a the slope of the large ones. */
+function puffTexture() {
+  const n = 128, d = new Uint8Array(n * n * 4), layer = (cells, seed) => { const r = rng(seed), g = Array.from({ length: cells * cells }, () => r()); return (x, y) => { const u = x / n * cells, v = y / n * cells, i = Math.floor(u), j = Math.floor(v), f = u - i, h = v - j, a = f * f * (3 - 2 * f), b = h * h * (3 - 2 * h), at = (p, q) => g[(((q % cells) + cells) % cells) * cells + (((p % cells) + cells) % cells)]; return lerp(lerp(at(i, j), at(i + 1, j), a), lerp(at(i, j + 1), at(i + 1, j + 1), a), b); }; };
+  const A = layer(6, 3), B = layer(14, 5), C = layer(32, 7), D = layer(64, 9), big = (x, y) => A(x, y) * .7 + B(x, y) * .3;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4; d[k] = big(x, y) * 255; d[k + 1] = (C(x, y) * .6 + D(x, y) * .4) * 255; d[k + 2] = clamp(.5 + (big(x + 3, y) - big(x - 3, y)) * 1.2) * 255; d[k + 3] = clamp(.5 + (big(x, y + 3) - big(x, y - 3)) * 1.2) * 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}
+// Powder in the air: each puff lit like a soft ball of snow, thinning out into grains instead of fading away evenly
+const POWDER = `varying vec4 k;varying float sd;uniform sampler2D nt;uniform vec3 sun;uniform float night;
+  void main(){vec2 q=gl_PointCoord-.5;float r=length(q)*2.;if(r>1.)discard;float cs=cos(sd*40.),sn=sin(sd*40.);vec4 n=texture2D(nt,mat2(cs,sn,-sn,cs)*q*.62+vec2(sd*7.,sd*13.));
+    float body=1.-smoothstep(.05,1.,r+(n.r-.5)*.8),L=clamp(k.a*1.15,0.,1.),thick=body*1.25+(n.g-.5)*.75-(1.-L)*.72,a=smoothstep(.02,.62,thick)*smoothstep(0.,.05,body)*min(1.,L*1.7);if(a<.004)discard;
+    vec2 s=mat2(cs,-sn,sn,cs)*(n.ba-.5),m=q*2.-s*1.5;vec3 N=normalize(vec3(m.x,-m.y,sqrt(max(0.,1.-dot(m,m))+.08)));float lit=clamp(dot(N,sun)*.62+.42,0.,1.),up=N.y*.5+.5,thru=pow(clamp(-sun.z,0.,1.),5.)*(1.-.7*clamp(thick,0.,1.));
+    vec3 day=mix(vec3(.60,.71,.92),vec3(1.16,1.15,1.12),lit)+vec3(.5,.45,.37)*thru,dark=mix(.62,1.12,up)*vec3(1.,.97,1.05);gl_FragColor=vec4(k.rgb*mix(day,dark,night),a*.86);}`;
 class Particles {
-  constructor(scene, max, additive) {
+  constructor(scene, max, additive, powder) {
     this.max = max; this.i = 0; const g = new THREE.BufferGeometry();
     this.p = new Float32Array(max * 3); this.c = new Float32Array(max * 4); this.z = new Float32Array(max); this.v = new Float32Array(max * 3); this.life = new Float32Array(max); this.T = new Float32Array(max); this.s0 = new Float32Array(max); this.gr = new Float32Array(max); this.a0 = new Float32Array(max); this.grow = new Float32Array(max);
     g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('col', new THREE.BufferAttribute(this.c, 4)); g.setAttribute('size', new THREE.BufferAttribute(this.z, 1));
-    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { h: { value: 800 } },
-      vertexShader: 'attribute vec4 col;attribute float size;varying vec4 k;uniform float h;void main(){k=col;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(size*h/max(-m.z,.3),260.);k.a*=smoothstep(1.2,4.2,-m.z);}',
-      fragmentShader: 'varying vec4 k;void main(){float d=length(gl_PointCoord-.5)*2.;float a=1.-smoothstep(.1,1.,d);if(a*k.a<.004)discard;gl_FragColor=vec4(k.rgb,a*k.a);}' });
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { h: { value: 800 }, nt: { value: powder ? puffTexture() : null }, sun: { value: new THREE.Vector3(0, 1, 0) }, night: { value: 0 } },
+      vertexShader: 'attribute vec4 col;attribute float size;varying vec4 k;varying float sd;uniform float h;void main(){k=col;sd=fract(float(gl_VertexID)*.61803);vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(size*h/max(-m.z,.3),260.);k.a*=smoothstep(1.2,4.2,-m.z);}',
+      fragmentShader: powder ? POWDER : 'varying vec4 k;void main(){float d=length(gl_PointCoord-.5)*2.;float a=1.-smoothstep(.1,1.,d);if(a*k.a<.004)discard;gl_FragColor=vec4(k.rgb,a*k.a);}' });
     this.pts = new THREE.Points(g, this.mat); this.pts.frustumCulled = false; this.pts.renderOrder = 5; scene.add(this.pts); this.g = g;
   }
   add(x, y, z, vx, vy, vz, size, life, r, g, b, a, grav = 6, grow = 1) {
@@ -34,12 +47,12 @@ export class Ribbon {
   }
   clear() { this.pts.length = 0; }
 }
-const ribbonMat = (color, add) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { c: { value: new THREE.Color(color) }, near: { value: add ? 3 : 0 } }, vertexShader: 'attribute float al;varying float a;uniform float near;void main(){vec4 m=modelViewMatrix*vec4(position,1.);a=al*smoothstep(near,near+3.5,length(m.xyz));gl_Position=projectionMatrix*m;}', fragmentShader: 'uniform vec3 c;varying float a;void main(){if(a<.004)discard;gl_FragColor=vec4(c,a);}' });
+const ribbonMat = (color, add) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { c: { value: new THREE.Color(color) }, near: { value: add ? 3 : 0 } }, vertexShader: 'attribute float al;varying float a,e;uniform float near;void main(){e=float(gl_VertexID%2)*2.-1.;vec4 m=modelViewMatrix*vec4(position,1.);a=al*smoothstep(near,near+3.5,length(m.xyz));gl_Position=projectionMatrix*m;}', fragmentShader: `uniform vec3 c;varying float a,e;void main(){float k=a${add ? '' : '*(1.-smoothstep(.55,1.,abs(e)))*(.7+.55*smoothstep(.1,.6,abs(e)))'};if(k<.004)discard;gl_FragColor=vec4(c,k);}` });
 
 const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
 export class FX {
   constructor(scene, q) {
-    this.scene = scene; this.snow = new Particles(scene, q.particles, false); this.spark = new Particles(scene, Math.round(q.particles * .6), true); this.r = Math.random; this.rich = clamp(q.particles / 3000, .35, 1); this.amb = new THREE.Color(1, 1, 1); this.riders = new Map();
+    this.scene = scene; this.grooved = !!q.groove; this.snow = new Particles(scene, q.particles, false, !q.lite); this.spark = new Particles(scene, Math.round(q.particles * .6), true); this.r = Math.random; this.rich = clamp(q.particles / 3000, .35, 1); this.amb = new THREE.Color(1, 1, 1); this.riders = new Map();
     const n = q.flakes; const b = new Float32Array(n * 3), rnd = rng(4); for (let i = 0; i < n * 3; i++) b[i] = rnd() * 60;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(b, 3));
     this.flakeM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { o: { value: new THREE.Vector3() }, h: { value: 800 }, c: { value: new THREE.Color() }, k: { value: .8 } }, vertexShader: 'uniform vec3 o;uniform float h;varying float a;void main(){vec3 p=mod(position-o,60.)-30.;vec4 m=viewMatrix*vec4(p+cameraPosition,1.);gl_Position=projectionMatrix*m;float d=-m.z;gl_PointSize=clamp(.055*h/max(d,.5),1.,14.);a=smoothstep(1.,4.,d)*(1.-smoothstep(18.,30.,length(p)));}', fragmentShader: 'uniform vec3 c;uniform float k;varying float a;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(c,a*k*(1.-smoothstep(.2,1.,d)));}' });
@@ -82,7 +95,7 @@ export class FX {
       const loose = Math.max(sl * clamp((S.slip || 0) / 11), dp * .5) * clamp(sp / 12), out = v.dot(t0) >= 0 ? 1 : -1; for (let i = some(loose * 9 * share); i > 0; i--) { const k = r(), o = (r() - .5) * 1.7, e = out * (2 + 5 * r()) * loose; this.snow.add(S.pos.x + S.f.x * o + t0.x * out * .25, S.pos.y + .05, S.pos.z + S.f.z * o + t0.z * out * .25, v.x * .62 + t0.x * e, v.y * .55 + 1.5 + (2 + 5.5 * k) * loose, v.z * .62 + t0.z * e, .22 + r() * .42, .55 + r() * .75, c.r, c.g, c.b, .8, 7.5, 2.8); }
       for (let i = some(n); i > 0; i--) { const o = (r() - .5) * 1.5, k = carve * (2 + r() * 5); this.snow.add(S.pos.x - S.f.x * o - t0.x * sd * -.15, S.pos.y + .07, S.pos.z - S.f.z * o - t0.z * sd * -.15, v.x * .55 + t0.x * sd * k * .8 + (r() - .5) * 2, v.y * .5 + 1 + carve * (1 + r() * 3.4), v.z * .55 + t0.z * sd * k * .8 + (r() - .5) * 2, .14 + r() * .3 + carve * .18, .35 + r() * (.5 + .5 * Math.min(1, carve)), c.r, c.g, c.b, .55 + .35 * Math.min(1, carve), 9, 2.4); }
     } else if (!R.gap) { R.gap = true; const q = R.track.pts[0]; if (q) R.track.push(...q.slice(0, 6), 0); }
-    R.track.write(false, false);
+    R.track.mesh.material.uniforms.near.value = this.grooved ? 23 : 0; R.track.write(false, false); // close by, the real groove is there instead
     const hot = S.boosting || S.super || (S.mode === 'air' && S.od > 0) ? 1 : S.mode === 'air' && S.airT > .3 ? .13 : S.mode === 'rail' ? .5 : 0;
     [1, -1].forEach((e, i) => { model.tip(e, t1); const T = R.tr[i]; T.push(t1.x, t1.y, t1.z, 0, .05 + hot * .035, 0, hot * .75); T.write(true, true); });
     if (S.boosting && !S.super) for (let i = 0; i < (isPlayer ? 3 : 1); i++) { const o = r(); this.spark.add(S.pos.x - S.f.x * (.6 + o), S.pos.y + .1 + r() * .2, S.pos.z - S.f.z * (.6 + o), v.x * .6 + (r() - .5) * 3, v.y * .6 + r() * 2.5, v.z * .6 + (r() - .5) * 3, .22 + r() * .3, .2 + r() * .3, S.det ? 1.4 : 3.2, S.det ? 2.6 : 1.1, S.det ? 3.6 : .25, .9, -2, -.4); }
@@ -93,6 +106,7 @@ export class FX {
     this.amb.copy(env.hemi.color).multiplyScalar(.34 * env.hemi.intensity / 1.4).add(t2Color.copy(env.sun.color).multiplyScalar(env.sun.intensity * .19)); const h = cam.userData.pxh || 800; const f = h / (2 * Math.tan(cam.fov * Math.PI / 360));
     this.amb.lerp(WHITE, .42 + env.night * .26); // coloured evenings, but the spray still reads as snow
     this.snow.mat.uniforms.h.value = this.spark.mat.uniforms.h.value = this.flakeM.uniforms.h.value = f; this.flakeM.uniforms.c.value.copy(this.amb).multiplyScalar(1.15);
+    this.snow.mat.uniforms.night.value = env.night; this.snow.mat.uniforms.sun.value.copy(env.sun.position).sub(env.sun.target.position).normalize().transformDirection(cam.matrixWorldInverse);
     this.snow.step(dt); this.spark.step(dt); this.off.x += 1.6 * dt; this.off.y -= 2.4 * dt; const o = this.flakeM.uniforms.o.value; o.set(cam.position.x - this.off.x, cam.position.y - this.off.y, cam.position.z);
     this.flakeM.uniforms.k.value = lerp(.55, .9, env.night);
     this.streaks(dt, S, cam, playing);

@@ -1,6 +1,7 @@
 // Turns the mountain data into meshes, 100 m at a time.
 import * as THREE from 'three';
 import * as M from './mountain.js';
+import { groove } from './grooves.js';
 import { clamp, lerp, smooth, noise, rng, TAU } from './util.js';
 import { TRACKS } from './tracks.js';
 import { COURSES } from './courses.js';
@@ -41,19 +42,23 @@ export function makeMaterials(lite) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 glow;attribute vec3 aux;uniform vec4 power;varying vec3 vGlow;varying vec2 vN;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIT}vN=position.xz*.09;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGlow;varying vec2 vN;uniform sampler2D nt;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=.82+.22*texture2D(nt,vN).g;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vGlow*diffuseColor.rgb;');
   } : s => {
-    s.uniforms.nt = { value: nt }; s.uniforms.uNight = uniforms.night; s.uniforms.power = power;
+    s.uniforms.nt = { value: nt }; s.uniforms.uNight = uniforms.night; s.uniforms.power = power; s.uniforms.gMap = groove.map; s.uniforms.gAt = groove.at;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 glow;attribute vec3 aux;uniform vec4 power;varying vec3 vGlow,vAux,vW;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIT}vAux=aux;vW=position;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGlow,vAux,vW;uniform sampler2D nt;uniform float uNight;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGlow,vAux,vW;uniform sampler2D nt,gMap;uniform vec4 gAt;uniform float uNight;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec4 nA=texture2D(nt,vW.xz*.011),nB=texture2D(nt,vW.xz*.09);
         diffuseColor.rgb*=.90+.13*nA.r+.05*(nB.g-.5);
         float rib=.5+.5*sin(vAux.x*20.9);float dist=length(vViewPosition);
         float gro=vAux.z*(1.-smoothstep(12.,60.,dist));
-        diffuseColor.rgb*=1.-gro*rib*.085;`)
+        diffuseColor.rgb*=1.-gro*rib*.085;
+        // Grooves pressed by boards: how deep, and how the ground tilts there
+        vec3 press=vec3(0.);vec2 gd=abs(vW.xz-gAt.xy);float gk=gAt.w*(1.-smoothstep(gAt.z*.8,gAt.z,max(gd.x,gd.y)));
+        if(gk>0.){vec2 q=vW.xz/64.;float t=max(1./2048.,length(fwidth(q))*.6);vec2 c=texture2D(gMap,q).rg,x1=texture2D(gMap,q+vec2(t,0.)).rg,x0=texture2D(gMap,q-vec2(t,0.)).rg,z1=texture2D(gMap,q+vec2(0.,t)).rg,z0=texture2D(gMap,q-vec2(0.,t)).rg;
+          vec2 h=vec2((x1.g-x0.g)*.075-(x1.r-x0.r)*.13,(z1.g-z0.g)*.075-(z1.r-z0.r)*.13)/(2.*t*64.);press=vec3(-h.x,0.,-h.y)*gk;press*=min(1.,1.7/max(length(press),1e-4));vec2 m=(c*2.+x1+x0+z1+z0)/6.;diffuseColor.rgb*=mix(vec3(1.),vec3(.50,.64,.90),m.r*gk*.85);diffuseColor.rgb*=1.+.16*m.g*gk;}`)
       .replace('#include <normal_fragment_maps>', `
         vec2 e=vec2(.35,0.);float h0=texture2D(nt,vW.xz*.09).g+texture2D(nt,vW.xz*.031).r*1.6;
         float hx=texture2D(nt,(vW.xz+e.xy)*.09).g+texture2D(nt,(vW.xz+e.xy)*.031).r*1.6,hz=texture2D(nt,(vW.xz+e.yx)*.09).g+texture2D(nt,(vW.xz+e.yx)*.031).r*1.6;
-        vec3 bump=vec3(h0-hx,0.,h0-hz)*(1.-vAux.y*.7);normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz*.62*(1.-smoothstep(60.,260.,dist)));`)
+        vec3 bump=vec3(h0-hx,0.,h0-hz)*(1.-vAux.y*.7);normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz*.62*(1.-smoothstep(60.,260.,dist))+(viewMatrix*vec4(press,0.)).xyz);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.16,vAux.y);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance+=vGlow*diffuseColor.rgb;

@@ -14,6 +14,7 @@ import { Scenery, makeMaterials, uniforms, gate, CHUNK } from './scenery.js';
 import { city, loadCity, ball, touch } from './city.js';
 import { power } from './cityView.js';
 import { RiderModel } from './riderModel.js';
+import { Grooves } from './grooves.js';
 import { Powers, POWERS, RIVAL } from './powers.js';
 import { PowerView } from './powerView.js';
 import { Arsenal, ARMS, COST } from './arsenal.js';
@@ -36,9 +37,9 @@ import { clamp, damp, lerp, rng, smooth, wrapPi, fmtTime, fmtNum } from './util.
 const $ = s => document.querySelector(s), STEP = 1 / 120;
 const QUALITY = {
   light: { px: .75, shadow: 0, ext: 38, view: 430, msaa: 0, particles: 420, flakes: 220, detail: .3, bloom: 0, direct: true, lite: true, min: .4 },
-  low: { px: 1, shadow: 1024, ext: 38, view: 620, msaa: 0, particles: 1200, flakes: 700, detail: .6, bloom: 0, min: .5 },
-  high: { px: 1.5, shadow: 2048, ext: 58, view: 1000, msaa: 4, particles: 3000, flakes: 2200, detail: 1, bloom: .6, min: .55 },
-  ultra: { px: 2, shadow: 4096, ext: 95, view: 1900, msaa: 8, particles: 7000, flakes: 5000, detail: 1.7, bloom: .65, min: .6 },
+  low: { px: 1, groove: 1024, shadow: 1024, ext: 38, view: 620, msaa: 0, particles: 1200, flakes: 700, detail: .6, bloom: 0, min: .5 },
+  high: { px: 1.5, groove: 2048, shadow: 2048, ext: 58, view: 1000, msaa: 4, particles: 3000, flakes: 2200, detail: 1, bloom: .6, min: .55 },
+  ultra: { px: 2, groove: 2048, shadow: 4096, ext: 95, view: 1900, msaa: 8, particles: 7000, flakes: 5000, detail: 1.7, bloom: .65, min: .6 },
 };
 const v = new THREE.Vector3(), w = new THREE.Vector3(), pq = new THREE.Quaternion(), still = new THREE.Vector3();
 
@@ -65,7 +66,7 @@ class Game {
   touchOnly() { return matchMedia('(pointer: coarse)').matches && innerWidth < 1100; }
   applyQuality(first) {
     const n = this.pickQuality(); this.qName = n; const q = this.preset(n), old = this.full; this.q = this.full = q; this.scale = 1;
-    this.shed = 0; this.env.shadows(q.shadow, q.ext); this.renderer.shadowMap.enabled = q.shadow > 0; this.renderer.shadowMap.needsUpdate = true;
+    if ((this.grooves?.n || 0) !== (q.groove || 0)) { this.grooves?.dispose(); this.grooves = q.groove ? new Grooves(q.groove) : null; } this.shed = 0; this.env.shadows(q.shadow, q.ext); this.renderer.shadowMap.enabled = q.shadow > 0; this.renderer.shadowMap.needsUpdate = true;
     if (!first && old && old.detail !== q.detail) {
       this.home?.dispose(); this.home = null; this.scenery.city?.dispose();
       if (!!old.lite !== !!q.lite) this.mats = makeMaterials(q.lite);
@@ -111,7 +112,7 @@ class Game {
   // ---- cast ----
   rider() { return C.RIDERS.find(r => r.id === C.save.rider) || C.RIDERS[0]; }
   clear() { for (const r of this.racers) r.model.dispose(); this.racers = []; this.fx.clearRiders(); this.gates?.forEach(g => g.removeFromParent()); this.gates = []; this.slide?.dispose(); this.slide = null; this.powers = null; this.rivals?.dispose(); this.rivals = null; this.powerView?.dispose(); this.powerView = null; this.arsenal = this.mode = null; this.modeView?.dispose(); this.modeView = null; this.items = null; this.itemView?.dispose(); this.itemView = null; $('#smear').style.opacity = $('#inloo').style.opacity = 0; this.hideRider(); }
-  add(def, stats, s, p, bot) { const sim = new RiderSim(stats); sim.reset(s, p); sim.signature = def.sig; const model = new RiderModel(def.look, def.name, this.q.lite); this.scene.add(model.group); model.attachScarf(this.scene); const r = { def, sim, model, bot: bot ? new Bot(sim, bot) : null, pp: sim.pos.clone(), pq: sim.q.clone(), done: 0 }; this.racers.push(r); this.fx.rider(this.racers.length - 1, def.look.accent); return r; }
+  add(def, stats, s, p, bot) { const sim = new RiderSim(stats); sim.reset(s, p); sim.signature = def.sig; const model = new RiderModel(def.look, def.name, this.q.lite, !bot && !this.racers.length); this.scene.add(model.group); model.attachScarf(this.scene); const r = { def, sim, model, bot: bot ? new Bot(sim, bot) : null, pp: sim.pos.clone(), pq: sim.q.clone(), done: 0 }; this.racers.push(r); this.fx.rider(this.racers.length - 1, def.look.accent); return r; }
   attract(t = null) {
     this.onCourse(t); this.state = 'attract'; this.paused = false; this.ev = null; this.clear(); this.audio.play('menu'); this.audio.pause(false); const d = C.RIDERS, k = Math.floor(Math.random() * 3); const s = this.attractS || (t ? (t.from ?? 20) + 250 : [M.X(420), M.Z1 + 30, M.Z2 + 60][k]); this.attractS = 0;
     for (let i = 0; i < 3; i++) { const r = this.add(d[(k + i) % 6], { speed: 5, edge: 6, air: 6, spin: 7, guts: 8 }, s - i * 7, (i - 1) * 5, { skill: .9, style: .8, seed: Math.random() * 1e6 | 0, aggro: 0 }); r.sim.vel.copy(r.sim.f).multiplyScalar(18); r.sim.meter = .6; } this.snapCam();
@@ -165,7 +166,7 @@ class Game {
 
   async start(ev) {
     this.audio.start(); this.state = 'load'; this.ev = ev; this.ui.show('', ''); $('#hud').hidden = true; this.clear(); this.queue = []; this.onCourse(placeOf(ev)); await this.prepare(ev.from - 150, Math.min(ev.to + 420, M.LENGTH + 200));
-    const me = this.rider(), run = this.run = ev.run ? Run.load() : null, pl = this.add(me, run ? run.stats(me.stats) : ev.short || ev.items ? me.stats : C.riderStats(me), ev.from, 0, null); this.me = pl; this.auto = new Bot(pl.sim, { skill: .8, style: .3, seed: 5, aggro: 0 }); pl.sim.fresh = !!this.demo; pl.sim.steers = pl.sim.finale = true; pl.sim.help = this.demo ? 1 : C.save.opt.help;
+    const me = this.rider(), run = this.run = ev.run ? Run.load() : null, pl = this.add(me, run ? run.stats(me.stats) : ev.short || ev.items ? me.stats : C.riderStats(me), ev.from, 0, null); this.me = pl; this.auto = new Bot(pl.sim, { skill: .8, style: ev.type === 'trick' ? .85 : .3, seed: 5, aggro: 0 }); pl.sim.fresh = !!this.demo; pl.sim.steers = pl.sim.finale = true; pl.sim.help = this.demo ? 1 : C.save.opt.help;
     const others = C.RIDERS.filter(r => r !== me), rnd = rng(Date.now() & 0xffff), seats = ev.net && this.seat(ev, pl);
     if (ev.type === 'race' && !seats) others.forEach((d, i) => { const k = ev.skill, st = {}; for (const q in d.stats) st[q] = clamp(d.stats[q] - 1.5 + k * 3, 1, 10); const r = this.add(d, st, ev.from, [-7.5, -5, -2.5, 2.5, 5][i], { skill: k * .7 + .25 + rnd() * .15, style: .25 + rnd() * .6, seed: rnd() * 1e6 | 0, aggro: .15 + k * .5 }); r.sim.clear = s => { const d = this.me.sim.s - s; return this.finished || d > 60 || d < -180; }; r.pace = .85 + k * .245 - Math.min(3, C.save.fails[ev.id] || 0) * .018 + (rnd() - .5) * .04; });
     this.racers.filter(r => r.bot && r.pace).sort((a, b) => b.pace - a.pace).forEach((r, i) => { r.slot = i; r.passed = false; });
@@ -431,8 +432,8 @@ class Game {
     if (this.final) { this.final.uniforms.blur.value = (clamp((sp - 26) / 40) * .028 + this.bst * .05) * C.save.opt.blur; }
   }
   showcase(dt) {
-    const s = this.showing, S = s.S; s.t += dt; const c = this.cam, p = S.pos, h = M.headAt(S.s) + 2.55; S.q.setFromAxisAngle(v.set(0, 1, 0), Math.PI / 2 - (h - 1.2) - .25 + Math.sin(s.t * .6) * .75); S.vel.set(0, 0, 0); s.m.update(S, dt, { pose: s.t < .9 ? 'cheer' : 'idle' });
-    v.set(Math.sin(h - 1.2), 0, -Math.cos(h - 1.2)); w.set(-v.z, 0, v.x); c.position.copy(p).addScaledVector(v, 3.3).addScaledVector(w, 0); c.position.y = Math.max(p.y + 1.25, M.ground(c.position.x, c.position.z, gg).h + .7); const wide = innerWidth > 820; w.crossVectors(v, new THREE.Vector3(0, 1, 0)); c.lookAt(v.copy(p).addScaledVector(w, wide ? .95 : 0).setY(p.y + .95)); c.fov = 48; c.updateProjectionMatrix(); this.final.uniforms.blur.value = 0; return { s: S.s, pos: p };
+    const s = this.showing, S = s.S; s.t += dt; const c = this.cam, p = S.pos, h = M.headAt(S.s) + 2.55; S.q.setFromAxisAngle(v.set(0, 1, 0), Math.PI / 2 - (h - 1.2) - .25 + Math.sin(s.t * .6) * .75); S.vel.set(0, 0, 0); s.m.update(S, dt, { pose: s.t < .9 ? 'cheer' : s.m.look.manner || 'idle' });
+    v.set(Math.sin(h - 1.2), 0, -Math.cos(h - 1.2)); w.set(-v.z, 0, v.x); c.position.copy(p).addScaledVector(v, 3.45).addScaledVector(w, 0); c.position.y = Math.max(p.y + 1.25, M.ground(c.position.x, c.position.z, gg).h + .7); const wide = innerWidth > 820; w.crossVectors(v, new THREE.Vector3(0, 1, 0)); c.lookAt(v.copy(p).addScaledVector(w, wide ? Math.min(1.5, .84 * innerWidth / innerHeight) : 0).setY(p.y + .95)); c.fov = 48; c.updateProjectionMatrix(); this.final.uniforms.blur.value = 0; return { s: S.s, pos: p };
   }
 
   frame(now) {
@@ -467,7 +468,7 @@ class Game {
             const c = v.copy(lead.view || lead.sim.pos).sub(this.cam.position), t = w.copy(S.pos).sub(this.cam.position).dot(c) / Math.max(1, c.lengthSq()), side = w.addScaledVector(c, -t).length();
             r.see = damp(r.see ?? 1, t > 0 && t < .9 ? lerp(.12, 1, smooth(.7, 1.7, side)) : 1, 12, dt); if (r.ghost) r.see = Math.min(.55, r.see) * smooth(1.2, 5, S.pos.distanceTo(lead.sim.pos)); r.model.fade(r.see); if (this.q.lite && r.see < .5 && !r.ghost) nearby = false;
           }
-          r.model.group.visible = nearby; r.model.scarf.visible = nearby; if (nearby) { r.model.update(S, dt); if (S.goat > 0) r.model.group.position.y += .95; r.model.setGlow(r.ghost ? '#2f9bff' : S.det > 0 ? '#19f0c8' : '#ff6a1f', r.ghost ? .9 : S.od > 0 ? .35 + .2 * Math.sin(this.time * 14) : 0); this.fx.updateRider(i, S, r.model, dt, r === lead); }
+          r.model.group.visible = nearby; r.model.scarf.visible = nearby; if (nearby) { r.model.update(S, dt); r.model.setGlow(r.ghost ? '#2f9bff' : S.det > 0 ? '#19f0c8' : '#ff6a1f', r.ghost ? .9 : S.od > 0 ? .35 + .2 * Math.sin(this.time * 14) : 0); this.fx.updateRider(i, S, r.model, dt, r === lead); }
           r.view = r.view || new THREE.Vector3(); r.view.copy(S.pos); this.react(r, i); if (r === lead) this.camera(S, r.view, dt); S.pos.copy(r.keep); S.q.copy(pq);
         });
         const S = lead.sim; f = { s: S.s, pos: lead.view };
@@ -476,7 +477,7 @@ class Game {
         if (this.state === 'attract') this.lazy(S.s);
         const zone = M.zoneAt(S.s); if (this.state === 'play') { if (this.ev.type === 'school' && this.schemeWas !== In.scheme()) { this.schemeWas = In.scheme(); this.ui.lesson(this.lesson); } this.audio.play(zone.id); const K = C.save.seen; if (!K.steer && Math.abs(S.lean) > .6) { this.turned = (this.turned || 0) + dt; if (this.turned > 1) { K.steer = 1; this.ui.untip('steer'); } } if (!K.slash && K.drift && S.slide > .6 && S.input.pitch < -.4) { K.slash = 1; this.ui.untip('slash'); } if (!K.airsteer && S.mode === 'air' && S.input.drift && Math.abs(S.input.steer) > .4) { K.airsteer = 1; this.ui.untip('airsteer'); } if (!K.boost && S.boosting && !S.od) { K.boost = 1; this.ui.untip('boost'); } this.tips(S); if (this.powers) this.ui.power(S, this.powers, this.me.kit); if (this.arsenal) this.ui.arms(this.me, this.arsenal); if (this.mode) this.ui.board(this.finished ? this.endBoard ||= ended(this, this.mode.board()) : this.mode.board()); const wh = clamp(S.blind / 1.1) * .84; if (this.whiteO !== wh) { this.whiteO = wh; $('#white').style.opacity = wh; } this.ui.threat(this.rivals?.threat || this.powers?.threat || this.items?.threat || this.arsenal?.threat); this.ui.hud(S, this.ev, this.st, this.racers, dt); if (zone.id === 'neon' && Math.random() < dt * .22) this.fx.firework(S.s + 260); }
         const sec = M.sectionAt(S.s); this.audio.ride(this.state === 'play' ? S : null, sec.tunnel || !!S.under, sec.stadium || sec.hill || sec.fair || sec.name === 'Megawatt Pipe' ? 1 : sec.town ? .45 : 0, this.slide ? clamp(1 - this.st.gap / 160) : 0);
-        this.fx.update(dt, this.cam, this.env, S, this.time, this.state === 'play');
+        this.fx.update(dt, this.cam, this.env, S, this.time, this.state === 'play'); if (this.grooves) this.grooves.update(this.renderer, this.racers, S.pos);
       }
     }
     if (f) { this.focus = f; } if (!this.focus) return; const F = this.focus; if (this.showing) this.fx.update(dt, this.cam, this.env, this.showing.S, this.time, false);

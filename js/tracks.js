@@ -105,12 +105,12 @@ export const trackOf = id => TRACKS.find(t => t.id === id) || RUNS.find(t => t.i
 /** The race event for a track. */
 export const itemRace = t => ({ id: 'item-' + t.id, items: true, course: t.id, type: 'race', zone: t.zone.id, name: t.name, from: t.from, to: t.to, skill: .55, goals: [] });
 
-// ---- Brown Run: three short courses, one for each race ----
+// ---- Keg Run: three short courses, one for each race ----
 // Something to ride every few seconds, side by side with the boost pads: jump and fill the Fuse, or keep low and keep the speed.
-const look = (id, o) => { const t = trackOf(id); return { ...o, art: id, plain: true, gaps: 1, bends: 1, color: t.color, zone: t.zone, song: t.song, pal: t.pal, tube: t.tube, keys: t.keys, words: t.words, from: 20 }; };
+const look = (id, o) => { const t = trackOf(id); return { ...o, art: id, plain: true, solid: true, gaps: 1, bends: 1, color: t.color, zone: t.zone, song: t.song, pal: t.pal, tube: t.tube, keys: t.keys, words: t.words, from: 20 }; };
 export const RUNS = [
   look('bone', {
-    id: 'run-bone', name: 'Bone Canyon', blurb: 'Wide and fast, with the biggest jumps.', good: ['ball', 'plunger'],
+    id: 'run-bone', pace: [110, 110, 134, 135, 119, 165, 165, 122, 146, 123, 148], name: 'Bone Canyon', blurb: 'Wide and fast, with the biggest jumps.', good: ['ball', 'plunger'],
     sections: [
       S('Dig Site', 230, 17, 0, 21, {}, [K(105, -8, 'm'), K(105, 8, 'm'), PAD(120, 0, 5)]),
       S('The Rib Cage', 400, 17, 16, 22, { ribs: 1 }, [PAD(45, 0, 5), R(70, 65, -11, -8, 1.1), K(85, 9, 'm'), PAD(200, -11), K(225, 0, 'l', 14), PAD(330, -9), PAD(330, 9)]),
@@ -122,7 +122,7 @@ export const RUNS = [
     routes: [under('b-worm', 'Worm Hole', 'Worm Hole', 40, -1, 18, 380)],
   }),
   look('fondue', {
-    id: 'run-fondue', name: 'Mount Fondue', blurb: 'Tight and bumpy. Whatever you leave behind you, someone rides into.', good: ['lax', 'salami'],
+    id: 'run-fondue', pace: [109, 152, 157, 165, 160, 140, 150, 119, 165, 138, 143, 135], name: 'Mount Fondue', blurb: 'Tight and bumpy. Whatever you leave behind you, someone rides into.', good: ['banana', 'salami'],
     sections: [
       S('Rind Ridge', 220, 17, 0, 18, {}, [K(100, 0, 'm', 12), PAD(150, -8), PAD(150, 8)]),
       S('Grater Drop', 380, 22, -15, 20, { grater: 1 }, [DROP(45, 7), PAD(90, 0, 5), R(105, 60, -9, -9, 1.1), K(120, 8, 'm'), DROP(210, 8), PAD(255, -8), K(280, 5, 'm')]),
@@ -136,7 +136,7 @@ export const RUNS = [
     routes: [high('b-fork', 'The Long Fork', 'Fork Bridge', 62, 1, 20, 252)],
   }),
   look('flush', {
-    id: 'run-flush', name: 'Flushing Falls', blurb: 'The final. Tunnels, slime and a jump into the toilet. Counts double.', good: ['loo', 'stew'],
+    id: 'run-flush', pace: [110, 124, 121, 126, 143, 148, 136, 142, 148, 165, 145, 119, 165, 165], name: 'Flushing Falls', blurb: 'The final. Tunnels, bathtubs and a jump down the biggest drain in the world. Counts double.', good: ['loo', 'banana'],
     sections: [
       S('Spa Terrace', 230, 17, 0, 19, { town: 1 }, [K(105, -6, 'm'), PAD(120, 6), PAD(180, 0, 5)]),
       S('Backed-Up Alley', 460, 16, 40, 17, { town: 1 }, [R(40, 70, -8, -8, 1.1), K(70, 5, 'm'), PAD(150, -6), K(195, 6, 'm'), R(210, 75, -7, -4, 1.1), PAD(300, 6), K(355, 0, 'm', 11)]),

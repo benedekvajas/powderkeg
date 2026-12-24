@@ -5,9 +5,9 @@ const HELD = new Set(); const on = (...k) => k.some(x => HELD.has(x));
 // ---- Which key or button does what. Everything here can be changed in Options. ----
 export const ACTIONS = [
   ['left', 'Steer left', 'Also spins to the left in the air.'], ['right', 'Steer right', 'Also spins to the right in the air.'], ['up', 'Tuck, frontflip', 'Faster in a straight line, hardly turns.'], ['down', 'Brake, backflip', 'Slows you down before a corner.'],
-  ['jump', 'Jump', 'Hold to load, let go at the lip.'], ['drift', 'Drift', 'Swings the board around for hard corners at any speed. In the air it steers your flight. In The Brown Run there is no drift: here it does flip tricks in the air.'], ['boost', 'Boost', 'Burns the Fuse for speed.'], ['shove', 'Shove', 'Or your second ability.'], ['fire', 'Item or ability', 'Uses what you carry.'],
+  ['jump', 'Jump', 'Hold to load, let go at the lip.'], ['drift', 'Drift', 'Swings the board around for hard corners at any speed. In the air it steers your flight. In The Keg Run there is no drift: here it does flip tricks in the air.'], ['boost', 'Boost', 'Burns the Fuse for speed.'], ['shove', 'Shove', 'Or your second ability.'], ['fire', 'Item or ability', 'Uses what you carry.'],
   ['g1', 'Grab 1', 'Indy in the air, a nose butter on snow, a nosepress on a rail.'], ['g2', 'Grab 2', 'Mute in the air, a tail butter on snow, a tailpress on a rail.'], ['g4', 'Grab 3', 'Method in the air, a boardslide on a rail.'], ['g8', 'Grab 4', 'Stalefish in the air, a bluntslide on a rail.'],
-  ['a1', 'First ability', 'Brown Run: spends a third of the Fuse.'], ['a2', 'Second ability', 'Brown Run: you pick it after the first race.'],
+  ['a1', 'First ability', 'The Keg Run: costs a part of the Fuse.'], ['a2', 'Second ability', 'The Keg Run: you pick it after the first race.'],
   ['spring', 'Springboard', 'Cinder Run only: up in the air, with no ramp.'], ['ball', 'Snowball', 'Cinder Run only: at the rider ahead of you.'], ['hook', 'Grapple', 'Cinder Run only: pulls you to the rider ahead.'],
   ['look', 'Look back', 'Who is behind you.'], ['reset', 'Back on the track', 'Costs a little time.'],
 ];

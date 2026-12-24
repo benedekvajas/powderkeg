@@ -2,11 +2,11 @@
 import { clamp } from './util.js';
 import { AT, SONGS, MARK } from './sounds.js';
 
-const LOOPS = ['glide', 'carve', 'wind', 'grind', 'boost', 'crowd', 'slide'];
-const VARIANTS = { pop: 2, crash: 2, rail: 2, cheer: 2, fwork: 2, hock: 2, wet: 3, yelp: 3 }; // sounds with more than one take
+const LOOPS = ['glide', 'carve', 'wind', 'grind', 'boost', 'crowd', 'slide', 'fuse'];
+const VARIANTS = { pop: 2, crash: 2, rail: 2, cheer: 2, fwork: 2, yelp: 3 }; // sounds with more than one take
 // Notes these sounds were recorded around, so they can be moved into the key of the song (0 = C). 'major' ones use the song's major side.
 const KEYED = { trick: 0, bank: 0, bankbig: 0, lit: 9, go: 9, super: 9, rocket: 9, perfect: 9 }, MAJOR = new Set(['bank', 'bankbig', 'super']);
-const DUCK = { boom: .25, lit: .45, crash: .5, mine: .6, slam: .45, smack: .5, fartbig: .4, puke: .55, splatwet: .6, spill: .6, super: .7, rocket: .75 }; // the music steps back for the big ones
+const DUCK = { boom: .25, lit: .45, crash: .5, mine: .6, smack: .5, doorslam: .5, kegblast: .3, snowhit: .7, super: .7, rocket: .75 }; // the music steps back for the big ones
 const semis = n => Math.pow(2, n / 12), near = n => ((n + 6) % 12 + 12) % 12 - 6;
 
 export class Audio {
@@ -74,7 +74,7 @@ export class Audio {
     set(L.glide.g.gain, ground ? .1 + .5 * fast : 0, .035); set(L.glide.s.playbackRate, .8 + fast * .5, .15); set(L.glide.f.frequency, 900 + 7000 * fast, .1);
     set(L.carve.g.gain, edge * .62, .03); set(L.carve.s.playbackRate, .86 + fast * .3, .1); set(L.carve.p.pan, S && ground ? clamp((S.lean || 0) * .35, -.4, .4) : 0, .08);
     set(L.wind.g.gain, fast * fast * (air ? 1 : .5), .12); set(L.wind.s.playbackRate, .75 + fast * .6, .2); set(L.grind.g.gain, S && S.mode === 'rail' ? .5 : 0, .012); set(L.grind.s.playbackRate, .88 + fast * .22, .1);
-    set(L.crowd.g.gain, crowd * .55, .4); set(L.slide.g.gain, slide * 1.5, .2);
+    set(L.crowd.g.gain, crowd * .55, .4); set(L.slide.g.gain, slide * 1.5, .2); set(L.fuse.g.gain, (this.hiss || 0) * .8, .05); set(L.fuse.s.playbackRate, .85 + (this.hiss || 0) * .5, .06);
     const boost = !!(S && S.boosting && !down), rocket = S && S.rocket > 0; set(L.boost.g.gain, boost ? rocket ? .95 : .7 : 0, boost ? .07 : .1); if (boost !== this.boosting) { this.boosting = boost; if (!rocket && this.gap('boost', .22)) this.shot(boost ? 'boostOn' : 'boostOff', 1); }
   }
   gap(k, s) { const t = this.ctx.currentTime; if (t - (this.last[k] ?? -9) < s) return false; this.last[k] = t; return true; }

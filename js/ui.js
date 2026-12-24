@@ -2,7 +2,7 @@
 import { ROUTES } from './mountain.js';
 import * as M from './mountain.js';
 import * as C from './career.js';
-import { clamp, fmtNum, fmtTime, lerp } from './util.js';
+import { clamp, fmtNum, fmtTime, lerp, noise } from './util.js';
 import { onMenu, say, prompts, scheme, arriving } from './input.js';
 import { POWERS, FIRE } from './powers.js';
 import { grudges } from './rivals.js';
@@ -26,11 +26,18 @@ const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const PADNAMES = { ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'PS'], xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'Home'] };
 const unit = () => C.save.opt.unit === 'mph' ? 'mph' : 'km/h', speedIn = v => v * (C.save.opt.unit === 'mph' ? 2.23694 : 3.6);
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
-/** Dots that shrink to nothing: the edge between the menu and the picture. */
-function halftone() {
-  const c = document.createElement('canvas'), W = c.width = 440 * 2, H = c.height = 44, x = c.getContext('2d'); x.fillStyle = '#0b0e1a'; x.globalAlpha = .96;
-  for (let i = 0; i < 40; i++) for (const o of [0, 1]) { const px = i * 22 + 11 * (o + 0), r = 17.5 * Math.pow(1 - px / W, .85); if (r > .6) for (const y of o ? [0, H] : [H / 2]) { x.beginPath(); x.arc(px, y, r, 0, 7); x.fill(); } }
-  document.documentElement.style.setProperty('--tone', `url(${c.toDataURL()})`);
+/** The edge between the menu and the picture: dark paper that is burning away, with a thin line of embers and some smoke behind it. */
+function burntEdge() {
+  const c = document.createElement('canvas'), W = c.width = 420, H = c.height = 620, x = c.getContext('2d'), img = x.createImageData(W, H), D = img.data;
+  for (let y = 0; y < H; y++) {
+    const e = 74 + 52 * noise(y * .011, 3.1) + 17 * noise(y * .045, 8.7) + 5 * noise(y * .21, 1.3), lit = clamp(.62 + .9 * noise(y * .03, 5.5)) * (.75 + .25 * noise(y * .5, 9));
+    for (let i = 0; i < W; i++) {
+      const d = i - e, o = (y * W + i) * 4, far = clamp(1 - i / W), smoke = d < 0 ? .95 : .5 * Math.exp(-d / 62) * clamp(.8 + .35 * noise(i * .012 - y * .004, y * .009)) * Math.min(1, far * 3);
+      const char = d < 0 ? Math.exp(d / 16) : 0, hot = lit * Math.exp(-((d / 1.5) ** 2)), glow = lit * .42 * Math.exp(-Math.abs(d) / 9), a = clamp(smoke + hot + glow * .8), k = a ? 1 / a : 0;
+      D[o] = Math.min(255, (11 * smoke + 26 * char * lit + 255 * hot + 255 * glow) * k); D[o + 1] = Math.min(255, (14 * smoke + 6 * char * lit + 176 * hot + 92 * glow) * k); D[o + 2] = Math.min(255, (26 * smoke + 70 * hot + 14 * glow) * k); D[o + 3] = a * 255;
+    }
+  }
+  x.putImageData(img, 0, 0); document.documentElement.style.setProperty('--burnt', `url(${c.toDataURL()})`);
 }
 const ropeX = (y, H) => 34 + Math.sin(y / H * 6 + .4) * 7 - Math.pow(y / H, 3) * 26;
 /** The title, painted as orange letters with snow on top. */
@@ -41,7 +48,7 @@ export class UI {
     this.g = game; this.screen = ''; this.back = null;
     ui.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; this.g.audio.start(); this.g.audio.fx('ok'); this.act(b); });
     ui.addEventListener('mousemove', e => { const b = e.target.closest('button'); if (b && !b.disabled && document.activeElement !== b) b.focus({ preventScroll: true }); });
-    halftone(); addEventListener('resize', () => { this.ropeH = 0; this.rope(); }); onMenu(k => this.key(k));
+    burntEdge(); addEventListener('resize', () => { this.ropeH = 0; this.rope(); }); onMenu(k => this.key(k));
   }
   key(k) {
     const g = this.g;
@@ -69,7 +76,7 @@ export class UI {
 
   title() {
     this.g.net.leave(); this.g.attract(); const n = C.medalCount();
-    this.show('title', `<section class="title"><h1 style="margin:0">${LOGO}</h1><div class="menu"><button data-a="brown" class="main" autofocus>The Brown Run<small>Three races, tricks and dirty abilities. Alone or with friends</small></button><button data-a="lab">Experimental</button><button data-a="riders">Riders</button><button data-a="options:x">Options</button></div>${this.slow()}</section>`);
+    this.show('title', `<section class="title"><h1 style="margin:0">${LOGO}</h1><div class="menu"><button data-a="brown" class="main" autofocus>The Keg Run<small>Three races, tricks, bananas and one Portaloo too many. Alone or with friends</small></button><button data-a="lab">Experimental</button><button data-a="riders">Riders</button><button data-a="options:x">Options</button></div>${this.slow()}</section>`);
   }
   /** Everything that is not the main mode. */
   lab() {
@@ -105,7 +112,7 @@ export class UI {
   /** Racing friends: who is here, which track (or how good the computer riders are), and go. kind: 'brown' or 'items'. */
   async lobby(kind) {
     const N = this.g.net; if (kind === 'brown' || kind === 'items') N.kind = kind; const br = N.kind === 'brown', name = C.save.name || ''; N.name = cleanName(name); N.rider = this.g.rider().id; if (this.g.ev?.net) { N.endRace(); this.g.attract(br ? null : trackOf(N.track)); this.g.ev = null; } if (!N.here) N.track = this.trackId || N.track; const n = C.medalCount();
-    this.show('lobby', `<section class="page itemrace crew"><div class="head"><h2>${br ? 'The Brown Run with friends' : 'Race friends'}</h2><button class="btn" data-a="${br ? 'brown' : 'items'}">Back</button></div><div class="itembody"><div class="who">${N.direct ? '<div class="code"><span>Room code<b id="code">&nbsp;</b></span><button class="btn" data-a="copyLink" id="copylink" disabled>Copy invitation link</button></div>' : ''}<ol id="crew"><li class="wait">Connecting</li></ol><p id="crewnote"></p></div><div class="brief"><p class="big">${br ? 'Up to six of you ride one match: three races, the same rules as alone. Computer riders fill the empty places.' : 'Up to six of you race on the same track. Computer riders fill the empty places.'}</p><label class="nick">Your name<input id="nick" maxlength="12" autocomplete="off" spellcheck="false" placeholder="${this.g.rider().name}"></label><div class="chips" id="crewrider" aria-label="Your rider">${C.RIDERS.filter(x => br || (x.need || 0) <= n).map(x => `<button data-a="crewRider:${x.id}" id="cr-${x.id}" class="${x.id === N.rider ? 'on' : ''}" style="--c:${x.look.jacket}">${x.name}</button>`).join('')}</div>${br ? `<h3 class="crewh">Computer riders</h3><div class="chips" id="crewlevel">${Object.entries(LEVELS).map(([k, x]) => `<button data-a="crewLevel:${k}" id="cl-${k}">${x.name}</button>`).join('')}</div>` : `<div class="chips" id="crewtrack">${TRACKS.map(x => `<button data-a="crewTrack:${x.id}" id="ct-${x.id}" style="--c:${x.color}">${x.name}</button>`).join('')}</div>`}<div class="row"><button class="btn go" data-a="crewGo" id="crewgo" disabled>Start the ${br ? 'match' : 'race'}</button></div>${N.direct ? '<form class="nick join" id="join"><label for="joincode">Got a code from a friend?</label><div><input id="joincode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"><button class="btn">Join</button></div></form><p class="as">Send a friend the invitation link, or tell them the code. You connect directly to each other, so players in the same room can see each other’s internet address.</p>' : '<p class="as">To invite someone: press Share on this page, add them, and send them the link. They need to be signed in to Claude. Then they open the game and choose ' + (br ? 'The Brown Run, With friends' : 'Item race, Race friends') + '.</p>'}</div></div></section>`, () => br ? this.brown() : this.items());
+    this.show('lobby', `<section class="page itemrace crew"><div class="head"><h2>${br ? 'The Keg Run with friends' : 'Race friends'}</h2><button class="btn" data-a="${br ? 'brown' : 'items'}">Back</button></div><div class="itembody"><div class="who">${N.direct ? '<div class="code"><span>Room code<b id="code">&nbsp;</b></span><button class="btn" data-a="copyLink" id="copylink" disabled>Copy invitation link</button></div>' : ''}<ol id="crew"><li class="wait">Connecting</li></ol><p id="crewnote"></p></div><div class="brief"><p class="big">${br ? 'Up to six of you ride one match: three races, the same rules as alone. Computer riders fill the empty places.' : 'Up to six of you race on the same track. Computer riders fill the empty places.'}</p><label class="nick">Your name<input id="nick" maxlength="12" autocomplete="off" spellcheck="false" placeholder="${this.g.rider().name}"></label><div class="chips" id="crewrider" aria-label="Your rider">${C.RIDERS.filter(x => br || (x.need || 0) <= n).map(x => `<button data-a="crewRider:${x.id}" id="cr-${x.id}" class="${x.id === N.rider ? 'on' : ''}" style="--c:${x.look.jacket}">${x.name}</button>`).join('')}</div>${br ? `<h3 class="crewh">Computer riders</h3><div class="chips" id="crewlevel">${Object.entries(LEVELS).map(([k, x]) => `<button data-a="crewLevel:${k}" id="cl-${k}">${x.name}</button>`).join('')}</div>` : `<div class="chips" id="crewtrack">${TRACKS.map(x => `<button data-a="crewTrack:${x.id}" id="ct-${x.id}" style="--c:${x.color}">${x.name}</button>`).join('')}</div>`}<div class="row"><button class="btn go" data-a="crewGo" id="crewgo" disabled>Start the ${br ? 'match' : 'race'}</button></div>${N.direct ? '<form class="nick join" id="join"><label for="joincode">Got a code from a friend?</label><div><input id="joincode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234"><button class="btn">Join</button></div></form><p class="as">Send a friend the invitation link, or tell them the code. You connect directly to each other, so players in the same room can see each other’s internet address.</p>' : '<p class="as">To invite someone: press Share on this page, add them, and send them the link. They need to be signed in to Claude. Then they open the game and choose ' + (br ? 'The Keg Run, With friends' : 'Item race, Race friends') + '.</p>'}</div></div></section>`, () => br ? this.brown() : this.items());
     const f = $('#nick'); f.value = name; f.addEventListener('input', () => { C.save.name = N.name = cleanName(f.value); C.store(); }); this.crewKey = '';
     $('#join')?.addEventListener('submit', async e => { e.preventDefault(); const c = $('#joincode').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) { $('#crewnote').textContent = 'A room code has six letters or digits.'; return; } $('#crew').innerHTML = '<li class="wait">Connecting</li>'; this.crewKey = ''; if (await N.move(c) && this.screen === 'lobby') this.lobby(); });
     const on = await N.enter(); if (on && N.direct && this.screen === 'lobby') { $('#code').textContent = N.code; $('#copylink').disabled = false; history.replaceState(null, '', N.hash); }
@@ -124,11 +131,11 @@ export class UI {
     for (const t of TRACKS) { const b = $('#ct-' + t.id); b.classList.toggle('on', t === track); b.disabled = !h.me; } const go = $('#crewgo'), was = go.disabled; go.disabled = !h.me || busy; go.textContent = h.me ? 'Start the race' : `Waiting for ${h.name}`; if (was && !go.disabled && document.activeElement !== $('#nick')) go.focus();
   }
   itemList() {
-    this.show('itemList', `<section class="page itemrace"><div class="head"><h2>What is in the boxes</h2><button class="btn" data-a="items" autofocus>Back</button></div><ul class="itemlist">${Object.entries(ITEMS).map(([k, x]) => `<li><i>${ICON[k]}</i><b>${x.name}</b><p>${x.d}</p><small>${x.out}</small></li>`).join('')}</ul></section>`, () => this.items());
+    this.show('itemList', `<section class="page itemrace"><div class="head"><h2>What is in the boxes</h2><button class="btn" data-a="items" autofocus>Back</button></div><ul class="itemlist">${Object.entries(ITEMS).filter(([, x]) => !x.off).map(([k, x]) => `<li><i>${ICON[k]}</i><b>${x.name}</b><p>${x.d}</p><small>${x.out}</small></li>`).join('')}</ul></section>`, () => this.items());
   }
   /** The item slot during a race. */
   item(r, I) {
-    const e = $('#item'), roll = r.roll > 0, it = r.item, L = Object.keys(ITEMS), id = roll ? L[(I.time * 13 | 0) % L.length] : it?.id, key = `${roll}${id}${it?.n}${scheme()}${r.sim.held > 0}${r.lax > 0}`; if (this.cache.item === key) return; const was = this.cache.itemId; this.cache.item = key; this.cache.itemId = roll ? '' : id;
+    const e = $('#item'), roll = r.roll > 0, it = r.item, L = Object.keys(ITEMS).filter(k => !ITEMS[k].off), id = roll ? L[(I.time * 13 | 0) % L.length] : it?.id, key = `${roll}${id}${it?.n}${scheme()}${r.sim.held > 0}${r.lax > 0}`; if (this.cache.item === key) return; const was = this.cache.itemId; this.cache.item = key; this.cache.itemId = roll ? '' : id;
     e.className = roll ? 'roll' : id ? was === id ? 'have' : 'have new' : ''; e.innerHTML = id ? `<i>${ICON[id]}</i>${roll ? '' : `<div><b>${itemOf(id).name}${it.n > 1 ? ` ×${it.n}` : ''}</b><span>${say('{power}')} Use it</span></div>`}` : `<i>${ICON.item}</i><div><span>${r.lax > 0 ? 'Brewing' : 'No item'}</span></div>`;
   }
   quit() { this.g.quit(); }

@@ -17,7 +17,7 @@ export const ARMS = {
 export const COST = 1 / 3;
 /** Buttons as bits, for input.powers. Drop leaves a mine, ice or a white cloud behind, one after the other. */
 export const BIT = { boost: 1, spring: 2, ball: 4, hook: 8, drop: 16 };
-const DROPS = ['mine', 'ice', 'white'], ALL = Object.keys(ARMS), LIKES = { rika: 'ball', dez: 'hook', moose: 'mine', zsofi: 'white', kofi: 'ice', ada: 'boost' };
+const DROPS = ['mine', 'ice', 'white'], ALL = Object.keys(ARMS), LIKES = { rika: 'ball', dez: 'hook', moose: 'mine', juno: 'white', kofi: 'ice', ada: 'boost' };
 const MINE_R = 1.9, ICE_R = 4.6, WHITE_R = 4.8, REACH_ME = 160, REACH = 90, v = new Vector3(), g = {};
 
 export class Arsenal {

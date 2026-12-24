@@ -1,4 +1,4 @@
-// The Brown Run with friends: the match between the races. It is one small object with the points, the abilities and whose turn it is.
+// The Keg Run with friends: the match between the races. It is one small object with the points, the abilities and whose turn it is.
 // The first player in it looks after it and everybody else copies it, so when that player leaves, the next one simply carries on.
 import * as C from './career.js';
 import { Match, KINDS, EACH } from './brown.js';
@@ -29,7 +29,7 @@ export class Crew {
       id: o.id, v: num(o.v, 0, 1e6), at: o.at,
       seats: o.seats.map(s => ({ r: rider(s?.r), ...(s?.b ? { b: 1, was: cleanName(s.was) } : { p: String(s?.p || '').slice(0, 64), n: cleanName(s?.n) || 'Rider' }), k: num(s?.k, 0, 1, .45), w: num(s?.w, .5, 1.2, .89), y: num(s?.y, 0, 1, .5), t: num(s?.t, 0, 1, .6), s: num(s?.s, 0, 1e6) | 0 })),
       d: {
-        gauge: list(d.gauge, 3, q => ({ z: num(q?.z, .2, .8, .5), w: num(q?.w, .03, .2, .08), T: num(q?.T, .5, 3, 1.2), a: num(q?.a, .5, 3, 1.3) })), grid: list(d.grid, 3, order), race: int(d.race, 3), pts: list(d.pts, 6, x => int(x, 100)), last: order(d.last),
+        fuse: list(d.fuse, 3, x => 1 + int(x, 999999)), grid: list(d.grid, 3, order), race: int(d.race, 3), pts: list(d.pts, 6, x => int(x, 100)), last: order(d.last),
         kit: list(d.kit, 6, k => [ability(k?.[0]) || { id: KINDS[0], lv: 1 }, ability(k?.[1])]), places: (Array.isArray(d.places) ? d.places : []).slice(0, 3).map(order), gain: list(d.gain, 6, x => int(x, 21)), left: d.left && typeof d.left === 'object' ? Object.fromEntries(KINDS.map(k => [k, int(d.left[k], EACH + 1)])) : null, turn: int(d.turn, 7), order: Array.isArray(d.order) && d.order.length ? order(d.order) : [],
       },
     };

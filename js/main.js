@@ -11,7 +11,8 @@ import { RiderSim, SUPERS, interact, newInput } from './sim.js';
 import { Bot } from './ai.js';
 import { Environment } from './env.js';
 import { Scenery, makeMaterials, uniforms, gate, CHUNK } from './scenery.js';
-import { city, loadCity, ball, touch } from './city.js';
+import { city, loadCity, touch } from './city.js';
+import { ball, solids } from './solid.js';
 import { power } from './cityView.js';
 import { RiderModel } from './riderModel.js';
 import { Grooves } from './grooves.js';
@@ -74,7 +75,7 @@ class Game {
     if (!first && old && old.detail !== q.detail) {
       this.home?.dispose(); this.home = null; this.scenery.city?.dispose();
       if (!!old.lite !== !!q.lite) this.mats = makeMaterials(q.lite);
-      for (const c of this.scenery.chunks) if (c) { c.removeFromParent(); c.traverse(o => { if (o.isMesh && !Object.values(this.scenery.geo).includes(o.geometry)) o.geometry.dispose(); }); } this.scenery = new Scenery(this.scene, this.mats, q.detail, q.lite); this.lazy(this.focus?.s || 0); }
+      for (const c of this.scenery.chunks) if (c) { c.removeFromParent(); c.traverse(o => { if (o.isMesh && !Object.values(this.scenery.geo).includes(o.geometry)) o.geometry.dispose(); }); } this.scenery = new Scenery(this.scene, this.mats, q.detail, q.lite); solids(this.scenery.grid); this.lazy(this.focus?.s || 0); }
     if (!first && old && (old.particles !== q.particles || old.flakes !== q.flakes || !!old.lite !== !!q.lite || !!old.shadow !== !!q.shadow)) { this.fx.snow.pts.removeFromParent(); this.fx.spark.pts.removeFromParent(); this.fx.flakes.removeFromParent(); this.fx.pm.removeFromParent(); this.fx.ring.removeFromParent(); this.fx.wind.removeFromParent(); this.fx.hoop.removeFromParent(); this.fx.blob.removeFromParent(); this.fx.clearRiders(); this.fx = new FX(this.scene, q); this.fx.alwaysBlob = !q.shadow; this.racers.forEach((r, i) => this.fx.rider(i, r.def.look.accent)); }
     this.composer?.dispose(); const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.msaa }); const c = this.composer = new EffectComposer(this.renderer, rt);
     c.addPass(new RenderPass(this.scene, this.cam)); this.bloom = q.bloom ? new UnrealBloomPass(new THREE.Vector2(256, 256), q.bloom, .55, 1.15) : null; if (this.bloom) c.addPass(this.bloom); const out = new OutputPass(); c.addPass(out);
@@ -96,7 +97,7 @@ class Game {
     if (!M.use(t)) return false; this.queue = []; const make = () => new Scenery(this.scene, this.mats, this.q.detail, this.q.lite);
     if (this.home) this.scenery.dispose(); else if (t) { this.home = this.scenery; this.home.hide(); }
     if (t) this.scenery = make(); else { this.scenery = this.home || make(); this.home = null; }
-    return true;
+    solids(this.scenery.grid); return true;
   }
   /** Build the chunks between two course positions, updating the loading bar. */
   async prepare(a, b) {
@@ -141,7 +142,7 @@ class Game {
       // Knockout has weaker and stronger riders, so the first bells are for the weak ones. The keg is fairer with equals
       const turn = rnd() * 5 | 0; others.forEach((d, i) => { const r = this.add(d, d.stats, ev.from, [-7, -4.6, -2.3, 2.3, 4.6][i], bot(.45 + rnd() * .35, .35 + rnd() * .4, .3)); r.pace = (ev.type === 'knock' ? .84 + (i + turn) % 5 * .033 : .96 + rnd() * .07) - fails; });
     } else if (ev.type === 'copy') { // three rivals, each better than the one before
-      ['moose', 'dez', 'kofi', 'zsofi', 'rika', 'ada'].map(id => others.find(d => d.id === id)).filter(Boolean).slice(0, 3).forEach((d, i) => { this.add(d, d.stats, ev.from, 0, bot([.35, .6, .95][i], [.5, .7, 1][i], 0, [.55, .78, 1][i])).pace = 1; });
+      ['moose', 'dez', 'kofi', 'juno', 'rika', 'ada'].map(id => others.find(d => d.id === id)).filter(Boolean).slice(0, 3).forEach((d, i) => { this.add(d, d.stats, ev.from, 0, bot([.35, .6, .95][i], [.5, .7, 1][i], 0, [.55, .78, 1][i])).pace = 1; });
     } else if (ev.type === 'gates') {
       const T = this.demo ? null : C.bestTape(), seed = rnd() * 1e9 | 0; let g; if (T) { g = this.add(C.RIDERS.find(r => r.id === T.rider) || pl.def, T.stats, ev.from, 0); g.keys = T.keys; g.played = 0; g.quick = T.quick; g.sim.rnd = rng(T.seed); g.sim.help = T.help; g.sim.player = g.sim.steers = g.sim.finale = true; this.taped = true; }
       else g = this.add(others[4], others[4].stats, ev.from, 0, { skill: .9, style: 0, seed: 77, aggro: 0 }); // finishes just inside the gold time
@@ -183,8 +184,8 @@ class Game {
     if (ev.id === 't-air') pl.sim.meter = .999; if (ev.type === 'slide') this.slide = new Avalanche(this.scene);
     this.cast(ev, pl, others, rnd);
     this.lesson = 0; $('#school').hidden = true; this.gates = ev.type === 'school' ? [] : [gate(ev.from + 14, ev.type === 'free' ? 'FREERIDE' : ev.name.toUpperCase(), '#ff4b1f'), ...(ev.type === 'copy' ? [] : [gate(ev.to, 'FINISH', '#ffe14d')])]; this.gates.forEach(g => this.scene.add(g));
-    this.st = { time: 0, place: 1, gap: 90, end: 0, cheer: 0 }; this.countT = ev.type === 'free' || ev.type === 'school' ? .6 : window.__manual ? 3.4 : 5; // test scripts expect the short countdown
-    this.hold = !!ev.net; this.menu = false; this.tableChanged = false; if (ev.net) this.countT = 5; else this.audio.play(M.zoneAt(ev.from + 1).id, this.countT); this.counted = 9; this.goHeld = false; this.goAt = 9; this.slideS = ev.from - 95; this.paused = false; this.state = 'play'; this.zone = null; this.finished = false; this.caught = false;
+    this.st = { time: 0, place: 1, gap: 90, end: 0, cheer: 0 }; this.countT = ev.type === 'free' || ev.type === 'school' ? .6 : ev.brown ? this.brown.lead() : window.__manual ? 3.4 : 5; // test scripts expect the short countdown
+    this.hold = !!ev.net; this.menu = false; this.tableChanged = false; if (ev.net) this.countT = ev.brown ? this.brown.lead() : 5; else this.audio.play(M.zoneAt(ev.from + 1).id, this.countT); this.counted = 9; this.goHeld = false; this.goAt = 9; this.slideS = ev.from - 95; this.paused = false; this.state = 'play'; this.zone = null; this.finished = false; this.caught = false;
     this.ui.hide(); this.ui.hudStart(ev, this.racers); if (ev.net) this.ui.call('Waiting for everyone to load'); setTimeout(() => { if (this.ev === ev && this.state === 'play') this.rivals?.greet(); }, this.countT * 1000 + 300); if (ev.type !== 'free' && ev.type !== 'school' && !ev.brown) this.ui.tip('quick', 'Quick start: press {jump} just before GO and hold it', 3.2); $('#touch').hidden = !this.touch; if (ev.type === 'school') { pl.sim.meter = .35; pl.sim.fillRate = 2.5; pl.sim.freeBoost = true; this.ui.lesson(0); } this.snapCam(); this.camIntro = 1; for (const r of this.racers) r.sim.events.length = 0;
   }
   // ---- racing friends ----
@@ -200,7 +201,7 @@ class Game {
     r.bot = new Bot(r.sim, { skill: s.k || .62, style: .3, seed: s.s || 7, aggro: .3 }); const T = TRAITS[r.def.id]; r.bot.dare = T.dare * .8; r.pace = s.w || .97; r.sim.clear = null;
   }
   /** Everyone has loaded: start the clock. late: how long ago the word was given, so that GO comes at the same moment everywhere. */
-  go(late = 0) { this.countT = (this.ev.brown ? 4.9 : 3.9) - Math.min(.4, late); this.counted = 9; this.ui.call(''); this.audio.play(M.zoneAt(this.ev.from + 1).id, this.countT); }
+  go(late = 0) { this.countT = (this.ev.brown ? this.brown.lead() : 3.9) - Math.min(.4, late); this.counted = 9; this.ui.call(''); this.audio.play(M.zoneAt(this.ev.from + 1).id, this.countT); }
   retry() { if (!this.ev.run && !this.ev.net) this.start(this.ev); }
   quit() { $('#touch').hidden = true; const e = this.ev; $('#school').hidden = true; if (e.brown) { this.net.leave(); this.attract(trackOf(e.course)); this.ui.brown(); } else if (e.items) { const t = trackOf(e.course); this.attractS = t.from + 250; this.attract(t); if (e.net) { this.net.endRace(); this.ui.lobby(); } else this.ui.items(t.id); } else if (e.run) { const S = this.me.sim; if (!this.finished) { this.run.finish(false, this.st.place, this.st.time); const l = this.run.d.log.at(-1); if (l) l.quit = 1; } S.events.length = 0; this.attract(); this.ui.run(); } else if (e.short) { this.attract(); this.ui.short(); } else if (e.type === 'free' || e.type === 'school') this.ui.title(); else { this.attract(); this.ui.map(e.id); } }
   pause(on) { on = on === true || on === 'true'; if (this.state !== 'play' || this.finished) return; if (this.ev.net) this.menu = on; else { this.paused = on; this.audio.pause(on); } if (on) this.ui.pauseMenu(); else { In.settle(); this.ui.hide(); } }
@@ -209,7 +210,7 @@ class Game {
   fixed(dt) {
     const G = this.powers || this.items, R = this.racers, sims = R.filter(r => !r.out && !r.ghost).map(r => r.sim), play = this.state === 'play', st = this.st, ride = play && !this.finished;
     if (play && this.hold) { for (const r of R) { r.pp.copy(r.sim.pos); r.pq.copy(r.sim.q); } return; }
-    if (play && this.countT > 0) { this.countT -= dt; const n = Math.ceil(this.countT); if (n < this.counted && n < 4) { this.counted = n; if (this.ev.type !== 'free' && this.ev.type !== 'school') { this.ui.count(n > 0 ? n : 'GO'); this.audio.fx(n > 0 ? 'count' : 'go'); if (!n) setTimeout(() => this.ui.count(''), 900); } } if (this.countT > 0) { const j = this.me.sim.input.jump; if (j && !this.goHeld) this.goAt = this.countT; this.goHeld = j; if (this.ev.brown) this.brown.squeeze(dt, j); for (const r of R) { r.pp.copy(r.sim.pos); r.pq.copy(r.sim.q); r.sim.input.jump = this.me === r && r.sim.input.jump; } return; } const quick = !this.ev.brown && this.goHeld && this.goAt < .5 && this.ev.type !== 'free' && this.ev.type !== 'school'; if (quick) { C.save.seen.quick = 1; C.store(); this.ui.untip('quick'); this.ui.call('Quick start', '', 'var(--mint)'); this.audio.fx('clean'); } for (const r of R) { r.sim.vel.copy(r.sim.f).multiplyScalar((r === this.me && quick) || r.quick ? 21 : 14); if (this.tape) this.tape.quick = quick; r.sim.input.jump = false; r.sim.charge = 0; } if (this.ev.brown) this.brown.launch(); this.goReal = performance.now(); }
+    if (play && this.countT > 0) { this.countT -= dt; const n = Math.ceil(this.countT); if (n < this.counted && n < 4) { this.counted = n; if (this.ev.type !== 'free' && this.ev.type !== 'school' && (!this.ev.brown || !n)) { this.ui.count(n > 0 ? n : this.ev.brown ? '' : 'GO'); this.audio.fx(n > 0 ? 'count' : 'go'); if (!n) setTimeout(() => this.ui.count(''), 900); } } if (this.countT > 0) { const j = this.me.sim.input.jump; if (j && !this.goHeld) this.goAt = this.countT; this.goHeld = j; if (this.ev.brown) this.brown.burn(dt, j); for (const r of R) { r.pp.copy(r.sim.pos); r.pq.copy(r.sim.q); r.sim.input.jump = this.me === r && r.sim.input.jump; } return; } const quick = !this.ev.brown && this.goHeld && this.goAt < .5 && this.ev.type !== 'free' && this.ev.type !== 'school'; if (quick) { C.save.seen.quick = 1; C.store(); this.ui.untip('quick'); this.ui.call('Quick start', '', 'var(--mint)'); this.audio.fx('clean'); } for (const r of R) { r.sim.vel.copy(r.sim.f).multiplyScalar((r === this.me && quick) || r.quick ? 21 : 14); if (this.tape) this.tape.quick = quick; r.sim.input.jump = false; r.sim.charge = 0; } if (this.ev.brown) this.brown.launch(); this.goReal = performance.now(); }
     if (play && !this.finished) st.time += dt;
     if (ride) this.mode?.guide?.();
     if (ride && this.tape) { const I = this.me.sim.input; if (this.demo) this.auto.think(dt, sims); const k = packInput(I); unpackInput(k, I); this.tape.keys.push(k); } // what is ridden is what goes on the tape, down to the last bit
@@ -292,7 +293,7 @@ class Game {
       if (e.type === 'land') { const k = clamp(e.impact / 16); if (near && e.air > .3) A.fx('land', near * (.3 + k), pan); this.fx.puff(S.pos, Math.round((me ? 44 : 12) * k), 5 + k * 6, .6, S.vel, 4); if (me) { this.shake = Math.max(this.shake, k * .5); In.rumble(k * .8, k * .4, 160); if (e.clean && e.scored) { A.fx('clean'); this.fx.ringAt(S.pos); this.kick = .7; } if (e.sketchy) this.ui.call('Sketchy'); if (e.air > 2.6) { A.fx('cheer'); } } }
       if (e.type === 'crash') { this.fx.puff(S.pos, 40, 8, .9, S.vel, 6); if (near) A.fx('crash', near, pan); if (me) { this.shake = 1.1; In.rumble(1, 1, 350); this.ui.call(this.caught ? 'Buried' : 'Wiped out', this.caught ? '' : e.why + '. Mash jump to get up'); } }
       if (e.type === 'pickup') { this.fx.burst(v.set(e.x, e.y, e.z), me ? 16 : 5, 7, { r: 4, g: 1.6, b: .3 }, .22, .5); if (me) A.fx('pick', 1, 0, e.n); }
-      if (e.type === 'arc' && me) { A.fx('bank', .8); this.ui.landed('All five kegs', 0, S.arc?.bend ? '+30% Fuse' : '+16% Fuse'); In.rumble(.2, .6, 120); }
+      if (e.type === 'arc' && me) { A.fx('bank', .8); this.ui.landed('All five kegs', 0, e.bend ? '+30% Fuse' : '+16% Fuse'); In.rumble(.2, .6, 120); }
       if (e.type === 'rail' && near) A.fx('rail', near, pan); if (e.type === 'grind' && near) A.fx('rail', near * .5, pan);
       if (e.type === 'slip') { this.fx.puff(S.pos, me ? 26 : 8, 5, .6, S.vel, 4); if (near) A.fx('shove', near * .8, pan); if (me) { this.shake = .6; In.rumble(.7, .5, 200); this.ui.call(e.rail ? 'Slipped off' : 'Lost your balance', 'Combo lost'); } }
       if (this.powers) this.powerFx(r, e, me, near, pan); if (this.arsenal) this.armFx(r, e, me, near, pan); if (this.ev?.brown) this.brown.fx(r, e, me, near, pan); else if (this.items) this.itemFx(r, e, me, near, pan);
@@ -308,7 +309,7 @@ class Game {
       if (e.type === 'strip') { A.fx(e.pad ? 'pad' : 'strip'); this.kick = 1; this.shake = Math.max(this.shake, .18); In.rumble(.3, .5, 110); this.fx.burst(v.copy(S.pos).setY(S.pos.y + .2), 18, 8, { r: 4, g: .5, b: 2.2 }, .28, .45); }
       if (e.type === 'perfect') { A.fx('perfect'); this.ui.landed('Perfect pop'); this.fx.ringAt(S.pos); this.kick = 1; In.rumble(.2, .7, 90); } if (this.ev.type === 'school') this.learn(S, e);
       if (e.type === 'trick') { A.fx('trick', 1, 0, S.combo.items.length); if (!this.ev.brown || !TRICKS.has(e.name)) this.ui.landed(e.name, e.pts, this.ev.brown && !S.od ? `+${Math.max(1, Math.round(e.pts * Math.sqrt(e.mult) / 54))}% Fuse` : ''); if (e.pts >= 3000) A.fx('cheer'); } if (e.type === 'bank') { A.fx('bank', .6 + clamp(e.total / 20000)); if (!this.ev.brown) this.ui.bank(e); C.save.cash += 0; }
-      if (e.type === 'overdrive') { A.fx('lit'); this.flash = .35; if (S.rule === 'burst') { this.kick = 1; A.fx('rocket'); this.ui.call('Burning', 'Tricks make it last longer', 'var(--lemon)'); } else this.ui.call('Fuse lit', this.ev.brown ? 'Boost is free until it burns out. Abilities still take a third' : this.powers ? 'Your next ability is free, and stronger' : 'Boosting burns it faster. In the air, boost + grab does a signature trick', 'var(--lemon)'); In.rumble(.4, .8, 300); }
+      if (e.type === 'overdrive') { A.fx('lit'); this.flash = .35; if (S.rule === 'burst') { this.kick = 1; A.fx('rocket'); this.ui.call('Burning', 'Tricks make it last longer', 'var(--lemon)'); } else this.ui.call('Fuse lit', this.ev.brown ? 'Boost is free until it burns out. Abilities still cost the same' : this.powers ? 'Your next ability is free, and stronger' : 'Boosting burns it faster. In the air, boost + grab does a signature trick', 'var(--lemon)'); In.rumble(.4, .8, 300); }
       if (e.type === 'fuseReady') { A.fx('lit', .6); In.rumble(.2, .6, 200); this.ui.call('Fuse full', S.rule === 'burst' ? In.say('{boost} sets it off') : 'The next ability is the big one', 'var(--lemon)', 1); }
       if (e.type === 'closeCall') { A.fx('whoosh'); In.rumble(0, .5, 80); }
       if (e.type === 'shockwave') { this.flash = .8; this.shake = 1.4; this.kick = 1; In.rumble(1, 1, 500); this.ui.call('Shockwave', '+5,000', 'var(--mint)'); }

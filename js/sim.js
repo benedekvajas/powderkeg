@@ -2,7 +2,8 @@
 import { Vector3, Quaternion, Matrix4 } from 'three';
 import * as M from './mountain.js';
 import { clamp, lerp, damp, wrapPi, rng, TAU } from './util.js';
-import { ball, touch } from './city.js';
+import { touch } from './city.js';
+import { ball, walls } from './solid.js';
 
 export const TUNE = {
   gGround: 18, gAir: 18,
@@ -16,8 +17,8 @@ export const TUNE = {
   softCap: 42, capDrag: .035, // extra drag above this speed keeps the ride readable
   airAssist: .55,              // how strongly long airs bend back over the course, rad/s, with full steering help
   airSteer: 8, airSteerFull: 17, // steering in the air, sideways m/s2: along with a spin, and holding drift, which steers without spinning
-  // The Brown Run has no drift: the stick alone turns harder on the snow and bends the flight more in the air. A nudge in the air only steers, holding it on also spins
-  free: { turn: 2, hold: 2.4, tuck: .6, air: 28, airSpin: .25, spinAfter: .3, spinAt: .85, reach: 1.9,
+  // The Keg Run has no drift: the stick alone turns harder on the snow and bends the flight more in the air. A nudge in the air only steers, holding it on also spins
+  free: { max: 64, lift: 19, /* nobody goes faster than this, or leaves the snow upwards faster than that, whatever is pushing: any faster and the track is a blur to fly over */ turn: 2, hold: 2.4, tuck: .6, air: 28, airSpin: .25, spinAfter: .3, spinAt: .85, reach: 3.2, high: .16,
     rep: .72, repMin: .12, mult: 3 }, // the same trick again is worth less here, and long combos fill the Fuse no faster than short ones: hopping along with one grab must not beat riding the ramps
   // Flip tricks, a trial: the board turns under the rider for `t` seconds and has to be back before the landing
   flick: [{ name: 'Kickflip', t: .5, pts: 150 }, { name: 'Heelflip', t: .5, pts: 150 }, { name: 'Impossible', t: .66, pts: 230 }, { name: 'Shove-it', t: .42, pts: 110 }],
@@ -42,6 +43,7 @@ export const TUNE = {
   powerTop: 1.1,                   // Cinder Run: everybody is this much faster from the start
   // Balancing on rails and in butters: calm for `grace` seconds, then the pull and the gusts grow over `build` seconds
   balance: { grace: 1, build: 9, pull0: 1.2, pull1: 10, gust: 4.6, push: 8, damp: 2.6 },
+  railFree: { grace: .35, build: 8.5, pull0: 7, pull1: 14, gust: 9.5, push: 12, damp: 2.4 }, // the main mode: the rails there are short, so it starts at once
 };
 export const GRABS = ['Indy', 'Mute', 'Method', 'Stalefish'];
 const COMBO_GRAB = { 3: 'Rocket', 5: 'Nosegrab', 9: 'Crail', 6: 'Tailgrab', 10: 'Roast Beef', 12: 'Seatbelt' };
@@ -92,7 +94,7 @@ export class RiderSim {
     this.vel.copy(this.f).multiplyScalar(speed);
     basis(this.n, this.f, this.q);
     this.s = s; this.p = p; this.mode = 'ground'; this.switch = false; this.ramp = null;
-    this.charge = 0; this.windS = 0; this.windF = 0; this.airT = 0; this.ttl = 0; this.tick = 0;
+    this.charge = 0; this.windS = 0; this.windF = 0; this.airT = 0; this.ttl = 0; this.tick = 0; this.furthest = s; this.idle = 0;
     this.wSpin = 0; this.wFlip = 0; this.lean = 0; this.rail = null; this.railCd = 0; this.railCd2 = 0; this.bal = 0; this.balV = 0; this.balT = 0; this.bumped = null; this.crashT = 0;
     this.combo = { items: [], base: 0, t: 0 }; this.grabNow = 0; this.boosting = false; this.press = 0; this.pressT = 0; this.pressPts = 0;
     this.super = null; this.canPress = true; this.hang = null; this.clearAir(); this.route = null; this.strip = 0; this.oob = 0; this.slide = 0; this.carve = 0; this.drift = 0; this.driftT = 0; this.deep = 0; this.dry = false; this.heldDrift = this.heldFlick = false; this.next = null; this.spinT = 0; this.reverted = true; this.passing = null; this.edgeT = 0; this.edgeSide = 0; this.overRail = false; this.crossing = false; this.inPipe = 0; this.shoveCd = 0; this.shoveT = 0; this.immune = 1.2; this.landT = 9; this.reps = this.reps || {};
@@ -172,6 +174,8 @@ export class RiderSim {
       const to = Math.min(this.short ? .2 : TUNE.trickleTo, this.fuseCap || 1); if (this.meter < to) this.meter = Math.min(to, this.meter + TUNE.trickle * dt);
       if (this.mode === 'ground') this.fill((this.carve ** 2 * (1 - this.slide) * TUNE.carveFill + (this.driftT > .2 ? TUNE.driftFill * (this.rule === 'burst' ? 1.9 : 1) : 0)) * dt);
     }
+    if (this.free) { const h = Math.hypot(this.vel.x, this.vel.z), F = TUNE.free; if (h > F.max) { const k = F.max / h; this.vel.x *= k; this.vel.z *= k; } if (this.vel.y > F.lift) this.vel.y = F.lift; this.railV = Math.min(this.railV || 0, F.max); }
+    if (this.free) { if (this.s > this.furthest + .5) { this.furthest = this.s; this.idle = 0; } else if ((this.idle += dt) > 6) { this.idle = 0; this.fall('Stuck'); return; } } // six seconds without getting any further: back to the piste
     this.heldDrift = this.dr;
     this.follow(dt);
     const c = this.combo;
@@ -363,7 +367,7 @@ export class RiderSim {
     if (this.shell) { this.shell = false; this.hitCd = 1.5; this.emit('shellBreak'); return false; }
     this.hitCd = this.rule === 'powers' ? 7 : 4; return true;
   }
-  /** Brown Run: a shove pushes riders aside, it doesn't floor them. */
+  /** Keg Run: a shove pushes riders aside, it doesn't floor them. */
   jostle(by) { const h = M.headAt(this.s), e = Math.sign(this.p - by.p) || 1; if (this.mode === 'rail') this.balV += e * 4; else { this.vel.x += Math.cos(h) * e * 7; this.vel.z += Math.sin(h) * e * 7; this.vel.x *= .9; this.vel.z *= .9; } this.wobble = Math.max(this.wobble, .5); this.immune = Math.max(this.immune, .8); this.emit('jostled'); }
   dropCombo() { this.combo = { items: [], base: 0, t: 0 }; this.press = 0; }
   splat() { if (this.gear.tough) { this.wobble = .35; this.emit('shrug'); return; } this.dropCombo(); this.wobble = 1; this.rocket = 0; if (this.mode === 'rail') this.railV *= .75; else { this.vel.x *= .72; this.vel.z *= .72; } this.emit('splat'); }
@@ -381,7 +385,7 @@ export class RiderSim {
   static when(A) { return A.bend ? M.ARC.f2 : M.ARC.f; }
   lead(A) { const F = RiderSim.when(A); const v = this.vel, x = v.x - A.v.x, y = v.y - A.v.y, z = v.z - A.v.z; if (x || y || z) A.at.forEach((o, j) => { const t = (A.end * F[j] - this.airT) * A.w; if (t > 0) { o.x += x * t; o.y += y * t; o.z += z * t; } }); }
   hangArc(off) {
-    const A = this.arc, v = this.vel; if (!A) return; const w = clamp(1 - (off - .11) / .24) * clamp((v.length() - 19) / 8); A.w = w; if (!w) return; A.v = v.clone(); A.end = this.ttl + this.airT; const h = 1 / 40; let { x, y, z } = this.pos, vx = v.x, vy = v.y, vz = v.z, t = 0, j = 0;
+    const A = this.arc, v = this.vel; if (!A || A.fixed) return; const w = clamp(1 - (off - .11) / .24) * clamp((v.length() - 19) / 8); A.w = w; if (!w) return; A.v = v.clone(); A.end = this.ttl + this.airT; const h = 1 / 40; let { x, y, z } = this.pos, vx = v.x, vy = v.y, vz = v.z, t = 0, j = 0;
     const F = RiderSim.when(A);
     while (j < M.ARC.n && t < 6) { const pull = A.bend && A.bend * M.ARC.pull(t / this.ttl, this.ttl); t += h; const hs = Math.hypot(vx, vz), k = hs > TUNE.softCap ? 1 - this.over(hs) * .6 * h / hs : 1, a = pull * h / hs, c = Math.cos(a) * k, s = Math.sin(a) * k, ox = vx; vx = ox * c - vz * s; vz = ox * s + vz * c; vy -= TUNE.gAir * h; x += vx * h; y += vy * h; z += vz * h; if (t >= this.ttl * F[j]) { const o = A.at[j++]; o.x = lerp(o.x, x, w); o.y = lerp(o.y, y + .9, w); o.z = lerp(o.z, z, w); } }
   }
@@ -446,7 +450,7 @@ export class RiderSim {
     this.pos.addScaledVector(v, dt);
     const hs = Math.hypot(v.x, v.z);
     if (hs > TUNE.softCap) { const k = 1 - this.over(hs) * .6 * dt / hs; v.x *= k; v.z *= k; }
-    this.airTurn(dt, hs, I); const A = this.arc?.w ? this.arc : null; if (A) A.v.copy(v); this.airGuide(dt, hs); this.pipeGuide(dt, I); if (A) this.lead(A);
+    this.airTurn(dt, hs, I); const A = this.arc?.w && !this.arc.fixed ? this.arc : null; if (A) A.v.copy(v); this.airGuide(dt, hs); this.pipeGuide(dt, I); if (A) this.lead(A);
     if (this.tick % 5 === 0) this.pred(); else this.ttl = Math.max(0, this.ttl - dt);
 
     this.signatureTrick(dt, I);
@@ -482,7 +486,7 @@ export class RiderSim {
     }
 
     M.ground(this.pos.x, this.pos.z, g1); this.s = g1.s; this.p = g1.p; this.overRail = false;
-    if (this.railCd <= 0) { const A = this.arc?.w ? this.arc : null; if (A) A.v.copy(this.vel); this.railPull(dt); if (A) this.lead(A); if (this.findRail()) return; }
+    if (this.railCd <= 0) { const A = this.arc?.w && !this.arc.fixed ? this.arc : null; if (A) A.v.copy(this.vel); this.railPull(dt); if (A) this.lead(A); if (this.findRail()) return; }
     if (this.pos.y <= g1.h) {
       if (g1.ramp && this.pos.y < g1.h - 1.6 && M.rampRise(g1.ramp, g1.s) > 1.8 && this.ramp !== g1.ramp) { this.ramp = null; this.rampSide(g1, this.pos.x, this.pos.z); return; }
       this.land(g1);
@@ -613,7 +617,7 @@ export class RiderSim {
   /** An upside-down pendulum: it tips further by itself, the stick pushes back, and the longer it goes the harder it pulls.
       The first moments hold still, so a short grind or butter needs no skill. True when the rider slips. */
   sway(dt, steer, hard) {
-    const B = TUNE.balance, calm = this.easy ? .35 : 1; this.balT += dt; const k = Math.min(2.2, Math.max(0, this.balT - B.grace) / B.build), g = this.stats.guts * .03;
+    const B = this.free && this.mode === 'rail' ? TUNE.railFree : TUNE.balance, calm = this.easy ? .35 : 1; this.balT += dt; const k = Math.min(2.2, Math.max(0, this.balT - B.grace) / B.build), g = this.stats.guts * .03;
     const pull = lerp(B.pull0, B.pull1, k) * hard * calm * (1 - g), t = this.balT * 1.6, gust = (Math.sin(t * 1.9 + this.balP) + .7 * Math.sin(t * 3.1 + this.balP * 2.3)) * lerp(.35, B.gust, k) * hard * calm;
     this.balV += (this.bal * pull + gust + steer * B.push - this.balV * B.damp) * dt; this.bal += this.balV * dt;
     if (this.balT < B.grace) { this.bal = clamp(this.bal, -.6, .6); return false; }
@@ -752,7 +756,7 @@ export class RiderSim {
       if (into > 14 && into > fast * .45 && this.immune <= 0) { this.emit('hit', { kind: o.kind }); this.crash('Steer around the ' + (M.course.words?.[o.kind] || { tree: 'trees', rock: 'rocks', spire: 'ice', car: 'cars', barrier: 'barriers' }[o.kind] || 'obstacles')); return; }
       if (this.mode === 'ground') { this.f.copy(this.vel).addScaledVector(this.n, -this.vel.dot(this.n)).normalize(); }
     }
-    if (M.course.city) this.hitWalls();
+    if (walls()) this.hitWalls();
   }
   /** Close past a tree or a rock at speed is worth something, once each. */
   nearThings() {
@@ -765,11 +769,12 @@ export class RiderSim {
   /** Things that hang over the piste are for looks, and nobody can plan a jump around them: a rider in the air slips just over or under. */
   duck() {
     const v = this.vel, fast = v.length(), P = this.pos; if (fast < 8) return; const dt = .7 / fast;
-    for (let t = dt; t < .55; t += dt) {
+    for (let t = dt; t < (this.free ? 1 : .55); t += dt) {
       const x = P.x + v.x * t, y = P.y + 1.1 + v.y * t - TUNE.gAir * .5 * t * t, z = P.z + v.z * t; if (!ball(x, y, z, .95)) continue;
       const k = .9 / fast, ax = v.x * k, ay = v.y * k, az = v.z * k;
-      for (let off = .5; off < 7; off += .5) for (const way of [-1, 1]) {
-        const h = y + off * way; if (h - 1.1 < M.ground(x, z, g1).h + 1) continue;
+      const roof = this.free && M.sectionAt(this.s + 40).tunnel; // a tunnel has no way over the top
+      for (let off = .5; off < (this.free ? 34 : 7); off += .5) for (const way of [-1, 1]) {
+        if (way > 0 && (roof || off > 7)) continue; const h = y + off * way; if (h - 1.1 < M.ground(x, z, g1).h + 1) continue;
         if (ball(x, h, z, .95) || ball(x + ax, h + ay, z + az, .95) || ball(x - ax, h - ay, z - az, .95)) continue;
         v.y += clamp((off + .4) * way / t, -26, 26) * Math.min(1, STEP * 9); return;
       }
@@ -786,6 +791,7 @@ export class RiderSim {
       const d = through ? .35 + depth : depth; px += x * d; py += y * d; pz += z * d;
       const into = -(v.x * x + v.y * y + v.z * z), fast = this.speed, push = k => { v.x += x * into * k; v.y += y * into * k; v.z += z * into * k; }; if (into <= 0) continue;
       if (over) { push(1.02); v.multiplyScalar(.985); this.wallHit = into; continue; } // brushed something up there after all: that costs speed and height, never the run
+      if (this.free && Math.abs(y) <= .6 && into > 7) { this.glance(x, z, into, fast); continue; }
       push(1.15); if (Math.abs(y) > .6) continue; v.multiplyScalar(1 - Math.min(.25, into * .011)); this.wallHit = into;
       if (into > 20 && into > fast * .68 && this.immune <= 0) { P.x += px; P.y += py; P.z += pz; this.emit('hit', { kind: 'barrier' }); this.crash('Into the wall'); return; } // more than about 43 degrees into it
     }
@@ -793,6 +799,12 @@ export class RiderSim {
     if (this.mode === 'ground') py = 0; P.x += px; P.y += py; P.z += pz;
     if (this.mode === 'ground') { const k = v.dot(this.n); v4.copy(v).addScaledVector(this.n, -k); if (v4.lengthSq() > 1) this.f.copy(v4).normalize(); }
     this.wallT += STEP; if (this.wallT > 1.2 && this.speed < 7) { this.wallT = 0; this.fall('Stuck'); } // wedged somewhere: back to the piste
+  }
+  /** Off a wall in the main mode: no crash and no standing still with the nose against it. The harder the hit, the more speed it costs, and the rider leaves along the wall, down the mountain. */
+  glance(x, z, into, fast) {
+    const v = this.vel, l = Math.hypot(x, z) || 1, nx = x / l, nz = z / l, h = M.headAt(this.s), a = Math.abs(this.p) > 6 ? -Math.sign(this.p) * .5 : 0; let wx = Math.sin(h) + Math.cos(h) * a, wz = -Math.cos(h) + Math.sin(h) * a;
+    const k = wx * nx + wz * nz; if (k < 0) { wx -= nx * k; wz -= nz * k; } let w = Math.hypot(wx, wz); if (w < .15) { const e = this.p > 0 ? -1 : 1; wx = -nz * e * (nz < 0 ? 1 : -1); wz = nx * e * (nz < 0 ? 1 : -1); w = Math.hypot(wx, wz) || 1; }
+    const hard = clamp(into / Math.max(fast, 1)), keep = Math.max(7, fast * lerp(.95, .4, hard)); v.set(wx / w * keep + nx * 3, Math.min(v.y, 2), wz / w * keep + nz * 3); this.wallHit = into; if (hard > .5 && fast > 14 && !(this.tick - this.bumped < 90)) { this.bumped = this.tick; this.emit('hit', { kind: 'barrier' }); }
   }
   bounds() {
     const W = M.widthAt(this.s), a = Math.abs(this.p), side = M.sideAt(this.s, this.p > 0);
@@ -808,10 +820,24 @@ export class RiderSim {
       }
       if (side < 0 && a > W + 2.6 && this.pos.y < M.baseY(this.s) - Math.min(5, M.deckAt(this.s) * .6)) { this.fall('Over the edge'); return; }
     }
+    if (M.gates.length || M.course.solid) this.keepIn(side, a);
     const q = M.pitAt(this.s);
     if (q) { const lip = lerp(M.baseY(q.s), M.baseY(q.s + q.len), clamp((this.s - q.s) / q.len)); if (this.pos.y < lip - 5) { this.fall('Fell in the gap'); return; } }
     if (side < 0 && a > W + 9 && this.pos.y < M.baseY(this.s) - 7) { this.fall('Off the mountain'); return; }
     if (a > W + 34 || this.pos.y < M.terrain(this.s, this.p) - 14) this.fall('Out of bounds');
+  }
+  /** Where the track goes through a hole, nobody flies over it or past it, and a bank leads back to the piste before the trees begin. An open edge stays open. */
+  keepIn(side, a) {
+    const v = this.vel, h = M.headAt(this.s), W = M.widthAt(this.s), along = v.x * Math.sin(h) - v.z * Math.cos(h); let lim = W + 10.5, hole = false;
+    for (const g of M.gates) {
+      const d = g.s - this.s; if (d > 170 || this.s > g.to) continue; if (d < 100) { lim = Math.min(lim, lerp(g.w, lim, clamp(d / 100))); hole = true; }
+      if (this.mode !== 'air') continue; const roof = M.baseY(Math.max(this.s, g.s)) + g.h * Math.sqrt(Math.max(.25, 1 - (Math.min(a, g.w) / (g.w + 2.5)) ** 2)) - 2;
+      if (d <= 0) { if (this.pos.y > roof) { this.pos.y = Math.max(roof, this.pos.y - 30 * STEP); v.y = Math.min(v.y, 0); } continue; }
+      const t = d / Math.max(along, 6), over = this.pos.y + v.y * t - TUNE.gAir * t * t / 2 - roof; if (t < 3.2 && over > 0) v.y -= Math.min(110, 2.2 * over / (t * t)) * STEP;
+    }
+    if (a < lim - 8 || side < -.3 && !hole || this.route || M.routeNear(this.s, this.p, 6)) return;
+    const sg = Math.sign(this.p), ox = Math.cos(h) * sg, oz = Math.sin(h) * sg, k = v.x * ox + v.z * oz - clamp((lim - a) * 3, -12, 60); if (k <= 0) return;
+    v.x -= ox * k; v.z -= oz * k; if (this.mode === 'ground') { v4.copy(v).addScaledVector(this.n, -v.dot(this.n)); if (v4.lengthSq() > 1) this.f.copy(v4).normalize(); }
   }
   fall(why) {
     if (this.oob > 0) return;
@@ -829,17 +855,17 @@ export class RiderSim {
   }
   /** The ramp just ahead or underfoot, and where its sparks hang for this rider: on the flight of a perfect jump at the speed they have now. */
   aimArc(reach = 22) {
-    const k = M.kickers.find(k => k.sparks && this.s < k.s + k.len + 3 && this.s > k.s - reach && Math.abs(this.p - k.p) < k.w / 2 + (this.s < k.s ? 2.5 : .5)); if (!k) return null;
+    const k = M.kickers.find(k => k.sparks && this.s < k.s + k.len + 3 && this.s > k.s - reach && Math.abs(this.p - k.p) < k.w / 2 + (this.s < k.s ? 2.5 : .5)); if (!k) return null; if (this.free) return { k, bend: M.bendOf(k), at: k.sparks.map(i => M.pickups[i]), w: 1, fixed: true }; // these hang still, see kegs.js
     const v = this.vel, rel = clamp(wrapPi(Math.atan2(v.x, -v.z) - M.headAt(this.s)), -.6, .6), W = Math.max(0, k.w / 2 - .7); const bend = this.free ? M.bendOf(k) : 0; return { k, bend, at: M.arcOver(k, v.length(), rel, clamp(this.p + (k.s + k.len - this.s) * Math.tan(rel), k.p - W, k.p + W), this.popFor(1) * 1.14, bend) };
   }
   collect() {
     const P = M.pickups, A = this.arc; let lo = 0, hi = P.length; while (lo < hi) { const m = (lo + hi) >> 1; if (P[m].s < this.s - 4) lo = m + 1; else hi = m; }
-    for (let i = lo; i < P.length && P[i].s < this.s + 4; i++) if (!P[i].k && this.reach(P[i], i)) this.fill(.035);
-    if (A && this.mode === 'air') A.at.forEach((o, j) => { if (!(A.bend ? this.reach(o, A.k.sparks[j], TUNE.free.reach, .3) : this.reach(o, A.k.sparks[j], 6.4, .38))) return; this.fill(A.bend ? .03 : .02); A.n = (A.n || 0) + 1; if (A.n === M.ARC.n) { this.fill(A.bend ? .15 : .06); this.emit('arc'); } });
+    for (let i = lo; i < P.length && P[i].s < this.s + 4; i++) if (!P[i].k) { if (this.reach(P[i], i)) this.fill(.035); } else if (this.free && this.reach(P[i], i, TUNE.free.reach, TUNE.free.high)) { const k = P[i].k, z = M.bendOf(k); this.fill(z ? .03 : .02); if (k.sparks.every(j => this.taken.has(j))) { this.fill(z ? .15 : .06); this.emit('arc', { bend: z }); } }
+    if (this.free) return; if (A && this.mode === 'air') A.at.forEach((o, j) => { if (!this.reach(o, A.k.sparks[j], 6.4, .38)) return; this.fill(.02); A.n = (A.n || 0) + 1; if (A.n === M.ARC.n) { this.fill(.06); this.emit('arc', { bend: 0 }); } });
   }
   reach(o, i, R = 4.4, up = .5) {
     if (this.taken.has(i)) return false; const dx = o.x - this.pos.x, dy = o.y - this.pos.y - .9, dz = o.z - this.pos.z; if (dx * dx + dy * dy * up + dz * dz >= R) return false;
-    this.taken.add(i); if (this.combo.items.length) this.combo.t = Math.max(this.combo.t, 1.4); this.emit('pickup', { i, x: o.x, y: o.y, z: o.z, n: o.k || !this.arc ? 0 : this.arc.n || 0 }); return true;
+    this.taken.add(i); if (this.combo.items.length) this.combo.t = Math.max(this.combo.t, 1.4); this.emit('pickup', { i, x: o.x, y: o.y, z: o.z, n: o.k ? o.k.sparks.filter(j => this.taken.has(j)).length - 1 : this.arc?.n || 0 }); return true;
   }
 }
 

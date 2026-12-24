@@ -5,12 +5,12 @@ import * as M from './mountain.js';
 import { TUNE } from './sim.js';
 import { clamp } from './util.js';
 
-// odds: how often each place in the race gets the item, from first to last
+// odds: how often each place in the race gets the item, from first to last. off: no longer in the boxes
 export const ITEMS = {
   ball: { name: 'Snowball', d: 'Locks on to the rider ahead and knocks the speed out of them.', out: 'Carve or jump just before it lands', odds: [26, 26, 20, 16, 12, 10] },
-  lax: { name: 'Laxative', d: 'You leave a brown trail for a few seconds. Then you get two to throw.', out: 'Steer around the trail', odds: [28, 20, 14, 10, 6, 4] },
+  lax: { name: 'Laxative', d: 'You leave a brown trail for a few seconds. Then you get two to throw.', out: 'Steer around the trail', off: true, odds: [0, 0, 0, 0, 0, 0] },
   snow: { name: 'Yellow Snow', d: 'Drops a slick patch behind you. Whoever falls in stays yellow all race.', out: 'Steer around it or jump', odds: [30, 20, 12, 6, 4, 2] },
-  stew: { name: 'Bean Stew', d: 'A fart-powered boost. The green cloud chokes whoever is close behind.', out: 'Swing out of the cloud', odds: [16, 16, 18, 18, 18, 16] },
+  stew: { name: 'Bean Stew', d: 'A fart-powered boost. The green cloud chokes whoever is close behind.', out: 'Swing out of the cloud', off: true, odds: [0, 0, 0, 0, 0, 0] },
   salami: { name: 'Frozen Salami', d: 'One swing, two metres of it. Sends everyone right next to you flying.', out: 'Keep your distance', odds: [0, 9, 14, 14, 10, 8] },
   plunger: { name: 'Plunger', d: 'Sticks to the rider ahead and drags you up to them.', out: 'Be in the air when it lands', odds: [0, 9, 14, 16, 14, 12] },
   loo: { name: 'Portaloo', d: 'Drops on the rider ahead, who slides on inside it, steering blind.', out: 'Swerve when the shadow gets small', odds: [0, 0, 8, 14, 14, 10] },

@@ -1,4 +1,4 @@
-// Racing friends, in the item race and the Brown Run (whose match between the races is in crew.js). Every player runs their own rider and tells the others where it is; one of them also runs the computer riders.
+// Racing friends, in the item race and the Keg Run (whose match between the races is in crew.js). Every player runs their own rider and tells the others where it is; one of them also runs the computer riders.
 // Items are shared as "this rider used that", and each player decides for themselves whether something hit them, so what you see is what hits you.
 // Everything goes through one small object per player that the page host passes round (the artifact's "room"). It can arrive late, or not at all.
 import { Vector3, Quaternion } from 'three';
@@ -11,7 +11,7 @@ import { RIDERS } from './career.js';
 import { TRACKS } from './tracks.js';
 import { clamp, cleanName } from './util.js';
 
-const V = 2, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'spill', 'missed', 'held'];
+const V = 3, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
 const num = (x, a = -1e6, b = 1e6) => typeof x === 'number' && x >= a && x <= b ? x : 0, int = (x, n) => Number.isInteger(x) && x >= 0 && x < n ? x : -1;
 export const riderOf = id => RIDERS.find(r => r.id === id) || RIDERS[0], g = {};
 
@@ -134,7 +134,7 @@ export class Net {
     const late = (this.lag[m.id] || 60) / 1000, now = performance.now(); if (Array.isArray(m.d.R)) for (const a of m.d.R.slice(0, 6)) { if (!Array.isArray(a)) continue; const i = int(a[0], this.R.length), r = this.R[i]; if (!r?.net || this.owner(i) !== m.id) continue; r.net.take(a, late); if (a[14] && !r.done) { r.done = num(a[14], 0, 1e6) / 100; this.g.tableChanged = true; } }
     if (Array.isArray(m.d.A)) for (const a of m.d.A.slice(0, 14)) { if (!Array.isArray(a) || !(a[0] > (this.seen[m.id] || 0))) continue; this.seen[m.id] = a[0];
       if (a[1] === 'b') { const b = this.I.boxes[int(a[2], this.I.boxes.length)]; if (b) b.off = 2.6; continue; } const i = int(a[2], this.R.length), r = this.R[i]; if (!r?.net || this.owner(i) !== m.id) continue;
-      if (this.brown) { const to = this.R[int(a[3], this.R.length)] || null; if (a[1] === 'u' && KIT[a[3]] && Array.isArray(a[5])) this.I.use(r, 0, { k: { id: a[3], lv: a[4] === 2 ? 2 : 1 }, to: a[5].slice(0, 5).map(k => this.R[int(k, this.R.length)]).filter(Boolean) }); if (a[1] === 'h' && HOWS.includes(a[4])) this.I.hear(r, to, a[4]); if (a[1] === 's') { r.sim.shoveT = .35; if (to && !to.net && to.sim.mode !== 'crash' && to.sim.oob <= 0 && to.sim.immune <= 0) to.sim.jostle(r.sim); } continue; }
+      if (this.brown) { const to = this.R[int(a[3], this.R.length)] || null; if (a[1] === 'u' && KIT[a[3]] && Array.isArray(a[5])) this.I.use(r, 0, { k: { id: a[3], lv: a[4] === 2 ? 2 : 1 }, to: a[5].slice(0, 5).map(k => this.R[int(k, this.R.length)]).filter(Boolean) }); if (a[1] === 'h' && HOWS.includes(a[4])) this.I.hear(r, to, a[4]); if (a[1] === 't' && ['green', 'near', 'none'].includes(a[3])) { r.start = a[3]; this.g.brown.off(r, this.g.countT, a[3]); } if (a[1] === 's') { r.sim.shoveT = .35; if (to && !to.net && to.sim.mode !== 'crash' && to.sim.oob <= 0 && to.sim.immune <= 0) to.sim.jostle(r.sim); } continue; }
       if (a[1] === 'u' && (ITEMS[a[3]] || EXTRA[a[3]])) this.I.replay(r, a[3], this.R[int(a[4], this.R.length)] || null); if (a[1] === 'h' && HOWS.includes(a[4])) this.I.strike(r, this.R[int(a[3], this.R.length)] || null, a[4], true); }
   }
   /** Back after the window was hidden: carry on from where the computer rider got to. */

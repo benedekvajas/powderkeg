@@ -17,7 +17,7 @@ export const POWERS = {
 };
 export const FIRE = ['ball', 'boost', 'mine'];
 /** The ability each rival always brings, so players learn who to watch. */
-export const RIVAL = { rika: 'ball', dez: 'hook', moose: 'mine', zsofi: 'white', kofi: 'ball', ada: 'boost' };
+export const RIVAL = { rika: 'ball', dez: 'hook', moose: 'mine', juno: 'white', kofi: 'ball', ada: 'boost' };
 const RANGE = 90, MY_RANGE = 160, ARM = 1, OWN_ARM = .7, MAX_MINES = 14;
 const LAID = { mine: { R: 1.9, life: 40 }, ice: { R: 4.6, life: 22, warn: 'Ice ahead' }, white: { R: 4.8, life: 7, warn: 'Whiteout ahead' } }; // what can lie on the snow
 const a = new Vector3(), g = {}, w = {};

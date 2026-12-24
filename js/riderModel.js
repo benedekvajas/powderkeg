@@ -207,7 +207,7 @@ export class RiderModel {
     else if (air) { want = S.grabNow ? grabPose(S.grabNow) : Math.abs(S.wFlip) > 2.5 ? 'flip' : 'air'; rate = S.grabNow ? 12 : 8; }
     else { if (press) want = press > 0 ? 'nose' : 'tail'; else if (S.charge > .02 || S.input.jump) want = 'charge'; else if (drift * Math.abs(S.lean) > .3) want = 'ride'; else if (S.input.pitch < -.3) want = 'brake'; else if (S.input.pitch > .3 || S.boosting) want = 'tuck'; roll = -S.lean * (.6 + .25 * drift); }
     if ((air || rail) && S.super) { sup = S.super.i; u = clamp(S.super.t / 1.15); }
-    if (S.shoveT > 0) { want = 'shove'; rate = 22; }
+    if (S.shoveT > 0) { want = 'shove'; rate = 22; } if (S.whirl > 0 && !crash) { want = 'brake'; rate = 20; }
     if (show) { want = POSES[opt.pose] ? opt.pose : 'idle'; rate = opt.fast ? 60 : 6; roll = 0; }
     blend(this.cur, this.cur, POSES[want], 1 - Math.exp(-rate * dt)); this.roll = damp(this.roll, roll, 10, dt); this.airK = crash ? 1 : damp(this.airK, air ? 1 : 0, air ? 7 : 16, dt);
     const squash = S.landT < .35 && ground && !show ? Math.sin(S.landT / .35 * Math.PI) : 0;
@@ -218,6 +218,7 @@ export class RiderModel {
     p.hips.y -= squash * .24; p.fold += squash * .3; for (const h of p.hand) { h.reach.x += .1 * squash; h.reach.y += .16 * squash; h.reach.z += .14 * squash; }
     // ---- life ----
     if (crash) { for (const i of TWO) p.hand[i].reach.add(a.set(Math.sin(t * 13 + i * 2), Math.cos(t * 11 + i * 2), .3 * Math.sin(t * 9 + i)).multiplyScalar(.5)); p.fold += .25 * Math.sin(t * 7); }
+    else if (S.whirl > 0) for (const i of TWO) p.hand[i].reach.add(a.set(.25 * Math.sin(t * 19 + i * 2.4), .45 + .3 * Math.sin(t * 23 + i * 3), .2 * Math.cos(t * 17 + i)));
     else if (!S.grabNow && sup < 0) {
       h0.reach.y += Math.sin(t * 2.1) * .025; h1.reach.y += Math.sin(t * 2.1 + 1) * .03; p.hips.y += Math.sin(t * 2.1) * .006; p.fold += Math.sin(t * 2.1 + .6) * .012;
       if (ground && !show) {
@@ -242,7 +243,7 @@ export class RiderModel {
     const env = sup >= 0 ? smooth(0, .16, u) * (1 - smooth(.86, 1, u)) : 0; if (sup >= 0) this.signature(sup, u, env, p, t);
 
     // ---- where the rider stands: flips turn around the body, not the board ----
-    const G = this.group; G.quaternion.copy(S.q); if (face) G.quaternion.multiply(q.setFromAxisAngle(Y, Math.PI)); G.position.copy(S.pos).addScaledVector(a.copy(MID).sub(b.copy(MID).applyQuaternion(G.quaternion)), this.airK); if (S.goat > 0) G.position.y += .95;
+    const G = this.group; G.quaternion.copy(S.q); if (S.whirl > 0) { const k = 1 - S.whirl / (S.whirlT || 1); G.quaternion.multiply(q.setFromAxisAngle(Y, TAU * 2 * k * (2 - k))); } if (face) G.quaternion.multiply(q.setFromAxisAngle(Y, Math.PI)); G.position.copy(S.pos).addScaledVector(a.copy(MID).sub(b.copy(MID).applyQuaternion(G.quaternion)), this.airK); if (S.goat > 0) G.position.y += .95;
     if (sup !== 1) { const r = this.roll * (face ? -1 : 1); lean.pos.set(0, .085 * Math.abs(Math.sin(r)) * (1 - this.airK), 0); lean.rot.setFromAxisAngle(Z, r); } // on its edge the board stands in the snow, not under it
     // Tipping on a rail or in a butter, around the line of travel
     this.tipB = damp(this.tipB, !show && sup < 0 && (rail || (press && !air)) ? S.bal || 0 : 0, 14, dt);

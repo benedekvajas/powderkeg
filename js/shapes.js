@@ -7,9 +7,9 @@ export const mat = (x, y, z, ry = 0, sx = 1, sy = sx, sz = sx, rx = 0, rz = 0) =
 
 /** Collects many small coloured shapes into one draw call. */
 export class Batch {
-  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.parts = []; /* where each shape starts, for solid.js */ this.soft = false; /* true: riders go through what is added now, such as melted cheese */ }
   add(geo, m, color, shade) {
-    const P = geo.attributes.position, N = geo.attributes.normal, base = this.p.length / 3; nm.getNormalMatrix(m);
+    const P = geo.attributes.position, N = geo.attributes.normal, base = this.p.length / 3; this.parts.push([base, this.i.length, this.soft]); nm.getNormalMatrix(m);
     for (let i = 0; i < P.count; i++) {
       const ly = P.getY(i); v.fromBufferAttribute(P, i).applyMatrix4(m); this.p.push(v.x, v.y, v.z);
       v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); if (!(v.lengthSq() > .5)) v.set(0, 1, 0); this.n.push(v.x, v.y, v.z); // a direction of zero length turns into a black hole on screen
@@ -18,7 +18,7 @@ export class Batch {
     if (geo.index) for (const i of geo.index.array) this.i.push(base + i); else for (let i = 0; i < P.count; i++) this.i.push(base + i);
   }
   quad(a, b, c, d, color) {
-    const base = this.p.length / 3, n = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, b)).normalize(); if (!(n.lengthSq() > .5)) n.set(0, 1, 0); // from the diagonals, so two corners may be the same point
+    const base = this.p.length / 3; this.parts.push([base, this.i.length, this.soft]); const n = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, b)).normalize(); if (!(n.lengthSq() > .5)) n.set(0, 1, 0); // from the diagonals, so two corners may be the same point
     for (const k of [a, b, c, d]) { this.p.push(k.x, k.y, k.z); this.n.push(n.x, n.y, n.z); this.c.push(color.r, color.g, color.b); }
     this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }

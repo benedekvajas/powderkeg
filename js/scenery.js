@@ -8,6 +8,7 @@ import { COURSES } from './courses.js';
 import { ART } from './trackArt.js';
 import { Batch, G, mat, col } from './shapes.js';
 import { city } from './city.js';
+import { Grid } from './solid.js';
 import { CityView, lampsNear, power } from './cityView.js';
 
 const v = new THREE.Vector3();
@@ -147,7 +148,7 @@ export class Scenery {
     this.row = lite ? 4 : ROW; this.cols = lite ? COLS.filter((p, i) => Math.abs(p) <= 15 && Math.abs(p) >= 10 || Math.abs(p) > 26 && Math.abs(p) < 40 || (i - (NC - 1) / 2) % 2 === 0 || Math.abs(p) > 300) : COLS;
     this.scene = scene; this.mats = mats; this.detail = detail; this.chunks = []; this.lights = [];
     const art = this.art = ART[M.course.art || M.course.id]; this.geo = { tree: pine(false), pineN: pine(true), giant: giant(), rock: rock(...(art?.rock || [])), spire: spire(), person: person(), car: car(), barrier: barrier(), ...art?.geo() }; if (art) this.geo.pineN = this.geo.tree;
-    this.n = Math.ceil((M.LENGTH + 260) / CHUNK); this.city = M.course.city ? new CityView(scene, mats, detail, lite) : null; this.planLights();
+    this.n = Math.ceil((M.LENGTH + 260) / CHUNK); this.grid = M.course.solid ? new Grid() : null; this.city = M.course.city ? new CityView(scene, mats, detail, lite) : null; this.planLights();
   }
   planLights() {
     const L = (s, p, up, color, r = 16, i = 1) => { const w = M.toWorld(s, p, {}); this.lights.push({ s, x: w.x, y: M.terrain(s, p) + up, z: w.z, c: col(color).multiplyScalar(i), r }); };
@@ -172,7 +173,7 @@ export class Scenery {
     const g = new THREE.Group(), s0 = i * CHUNK, s1 = s0 + CHUNK; this.chunks[i] = g; g.userData.i = i;
     const T = this.terrainMesh(s0, s1); g.add(T);
     const solid = new Batch(), glow = new Batch(), signs = { p: [], uv: [], i: [] }, inst = { tree: [], giant: [], rock: [], spire: [], big: [], car: [], barrier: [], person: [], pcol: [] }, rnd = rng(1000 + i);
-    this.features(s0, s1, solid, glow, rnd); if (this.city) this.city.attach(g, i, this.geo); if (!this.city) this.dress(s0, s1, solid, glow, signs, inst, rnd); this.routes(s0, s1, solid, glow, signs); this.pads(s0, s1, solid, glow); if (M.course.tubes) this.tubes(s0, s1, solid, glow); this.art?.far(s0, s1, solid, rnd, glow);
+    this.features(s0, s1, solid, glow, rnd); if (this.city) this.city.attach(g, i, this.geo); if (!this.city) { const a = solid.parts.length, b = glow.parts.length; this.dress(s0, s1, solid, glow, signs, inst, rnd); if (this.grid) { this.grid.take(solid, a); this.grid.take(glow, b); } } this.routes(s0, s1, solid, glow, signs); this.pads(s0, s1, solid, glow); if (M.course.tubes) this.tubes(s0, s1, solid, glow); this.art?.far(s0, s1, solid, rnd, glow);
     for (const [b, m, sh] of [[solid, this.mats.solid, true], [glow, this.mats.glow, false]]) { const x = b.mesh(m); if (x) { x.castShadow = sh; x.receiveShadow = sh; g.add(x); } }
     if (signs.i.length) { const x = new THREE.BufferGeometry(); x.setAttribute('position', new THREE.Float32BufferAttribute(signs.p, 3)); x.setAttribute('uv', new THREE.Float32BufferAttribute(signs.uv, 2)); x.setIndex(signs.i); g.add(new THREE.Mesh(x, this.mats.signs)); }
     const put = (list, geo, m, shadow = true) => { if (!list.length) return null; const x = new THREE.InstancedMesh(geo, m, list.length); list.forEach((k, j) => x.setMatrixAt(j, k)); x.castShadow = shadow; x.computeBoundingSphere(); g.add(x); return x; };
@@ -224,7 +225,7 @@ export class Scenery {
         for (const e of [-1, 1]) { const p = k.p + e * hw, q = [P(a, p, ra), P(b, p, rb), P(b, p, -1.2), P(a, p, -1.2)]; if (e > 0) q.reverse(); B.quad(...q, body); }
         if (z === 'neon' && i > 2) for (const e of [-1, 1]) { const p = k.p + e * (hw + .05); L.quad(P(a, p - .07, ra + .05), P(a, p + .07, ra + .05), P(b, p + .07, rb + .05), P(b, p - .07, rb + .05), acc.clone().multiplyScalar(3)); }
       }
-      const e = k.s + k.len, r = M.rampRise(k, e); B.quad(P(e, k.p - hw, r), P(e, k.p + hw, r), P(e, k.p + hw, -1.5), P(e, k.p - hw, -1.5), body);
+      const e = k.s + k.len, r = M.rampRise(k, e); for (let j = 0; j < seg; j++) { const a = k.p + (j / seg * 2 - 1) * hw, b = k.p + ((j + 1) / seg * 2 - 1) * hw; B.quad(P(e, a, r), P(e, b, r), P(e, b, -1.5), P(e, a, -1.5), body); } // in steps, because the snow under a ramp can be curved
       for (const sd of [-1, 1]) { // flags at the lip
         const f = P(e - 1, k.p + sd * (hw + .7)); B.add(G.cyl, mat(f.x, f.y + r / 2 + 1.6, f.z, 0, .06, r + 3.4, .06), col('#20303f'));
         const yaw = -M.headAt(e); B.add(G.box, mat(f.x - Math.cos(yaw) * .55 * -sd, f.y + r + 2.5, f.z, yaw, 1.05, 1.5, .05), acc); if (z === 'neon') L.add(G.orb, mat(f.x, f.y + r + 3.5, f.z, 0, .2), acc.clone().multiplyScalar(4));
@@ -320,7 +321,7 @@ export class Scenery {
     for (const sec of M.SECTIONS) {
       if (!sec.bend || sec.to <= s0 || sec.from >= s1) continue; const n = Math.max(2, Math.round((sec.to - sec.from) / 19)), way = Math.sign(M.headAt(sec.to) - M.headAt(sec.from)) || 1, c = col(M.course.color || (sec.from < M.S1 ? '#ff5a1f' : sec.from < M.S2 ? '#ffb31a' : '#19f0c8')), hot = c.clone().multiplyScalar(sec.from > M.S2 - 100 ? 3 : 1.7), dark = col('#14222f');
       for (let i = 0; i < n; i++) {
-        const s = lerp(sec.from + 6, sec.to - 4, i / (n - 1)); if (s < s0 || s >= s1 || inPit(s)) continue; const p = -way * (M.widthAt(s) + 1.3); if (!free(s, p, 1.5, 4)) continue; at(s, p); const y = Math.max(w.y, M.baseY(s) - .5), yaw = -M.headAt(s) - way * .35, q = { x: w.x, z: w.z };
+        const s = lerp(sec.from + 6, sec.to - 4, i / (n - 1)); if (s < s0 || s >= s1 || inPit(s)) continue; const p = -way * (M.widthAt(s) + (M.course.solid && M.sideAt(s, way < 0) > .3 ? 6 : 1.3)); if (!free(s, p, 1.5, 4)) continue; at(s, p); const y = Math.max(w.y, M.baseY(s) - .5), yaw = -M.headAt(s) - way * .35, q = { x: w.x, z: w.z };
         B.add(G.cyl, mat(q.x, y + .8, q.z, 0, .08, 2.4, .08), dark); B.add(G.box, mat(q.x, y + 2.35, q.z, yaw, 2.3, 1.7, .12), dark);
         const cx = Math.cos(yaw), sx = Math.sin(yaw), pt = (x, yy) => new THREE.Vector3(q.x + cx * x * way + sx * .09, y + 2.35 + yy, q.z - sx * x * way + cx * .09);
         for (const x of [-.8, .02]) for (const e of [-1, 1]) { const f = [pt(x, e * .66), pt(x + .34, e * .66), pt(x + .82, 0), pt(x + .48, 0)]; if (e * way > 0) f.reverse(); L.quad(...f, hot); }

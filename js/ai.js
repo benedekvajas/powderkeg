@@ -113,7 +113,9 @@ export class Bot {
       }
       this.trail = S.free && S.arc?.w && r() < .35 + this.skill * .6 ? 1 + (r() - .5) * (1.3 - this.skill) : 0; // how well the kegs are followed, 1 is exactly
     }
-    const P = this.plan; I.steer = I.pitch = 0; I.jump = I.drift = false; I.grabs = 0; I.boost = false; const lead = this.trail ? this.after(S) * this.trail : 0; I.steer = clamp(lead, -.7, .7); if (!P) return;
+    const P = this.plan; I.steer = I.pitch = 0; I.jump = I.drift = false; I.grabs = 0; I.boost = false; const lead = this.trail ? this.after(S) * this.trail : 0; I.steer = clamp(lead, -.7, .7);
+    if (S.free && S.ttl > .15 && Math.abs(S.landP || 0) > M.widthAt(S.landS || S.s) - 4) { I.steer = -Math.sign(S.landP) * .9; if (S.ttl > .45) I.grabs = P ? P.grab : 0; return; } // coming down beside the track: first of all steer back
+    if (!P) return;
     if (P.sup) { if (S.ttl > .4 && !(S.super && S.super.done) && !S.airSupers.length) { I.boost = true; I.grabs = P.grab; } return; }
     if (S.ttl > .4) {
       if (Math.abs(S.spin) + Math.abs(S.wSpin) * .25 < P.spin) I.steer = P.dir * lead < -.25 ? I.steer : P.dir;
@@ -124,7 +126,8 @@ export class Bot {
   }
   /** How hard to steer in the air to meet the next keg: 1 is all the way right. */
   after(S) {
-    const A = S.arc; if (!A?.w) return 0; const F = S.constructor.when(A), j = F.findIndex(f => A.end * f > S.airT + .06); if (j < 0) return 0; const o = A.at[j], t = Math.max(.12, A.end * F[j] - S.airT), v = S.vel, hs = Math.hypot(v.x, v.z) || 1;
+    const A = S.arc; if (!A?.w) return 0; if (A.fixed) { const v = S.vel, h2 = v.x * v.x + v.z * v.z || 1; for (const o of A.at) { const x = o.x - S.pos.x, z = o.z - S.pos.z, t = (x * v.x + z * v.z) / h2; if (t < .06) continue; const q = Math.max(.12, t); return (x * -v.z + z * v.x) / Math.sqrt(h2) * 2 / (q * q) / TUNE.free.air; } return 0; }
+    const F = S.constructor.when(A), j = F.findIndex(f => A.end * f > S.airT + .06); if (j < 0) return 0; const o = A.at[j], t = Math.max(.12, A.end * F[j] - S.airT), v = S.vel, hs = Math.hypot(v.x, v.z) || 1;
     return ((o.x - S.pos.x - v.x * t) * -v.z + (o.z - S.pos.z - v.z * t) * v.x) / hs * 2 / (t * t) / TUNE.free.air;
   }
 }

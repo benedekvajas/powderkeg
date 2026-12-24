@@ -1,53 +1,65 @@
-// The Brown Run: three short races, six riders, six abilities. Rules only: no drawing, no sound, no buttons.
+// The Keg Run: three short races, six riders, five abilities. Rules only: no drawing, no sound, no buttons.
 // Match keeps the points and the picking between the races, Brown runs the abilities during a race.
 import * as M from './mountain.js';
 import { Items, PATCH } from './items.js';
 import { TUNE } from './sim.js';
 import { RUNS } from './tracks.js';
-import { clamp } from './util.js';
+import { hangKegs } from './kegs.js';
+import { clamp, lerp, rng } from './util.js';
 
 /** Flip tricks on the button that drifts in the other modes. A trial: false takes them out everywhere. */
 export const FLIPS = true;
-export const COST = 1 / 3;                 // what an ability takes, always: a third of the bar
+export const COST = 1 / 3;                 // the Fuse has three parts. An ability takes one of them, or as many as its `parts` say
 export const POINTS = [10, 7, 5, 3, 2, 1]; // for each place. The last race counts double
 export const EACH = 2;                     // how many of each ability lie on the table between the races
 export const WAIT = 1;                     // seconds between two abilities
 
 /** What there is. d: what it does. up: what the upgrade adds. out: how to get away. hit: what the rider who was hit reads. trick: what it pays. need: when it can be used. */
 export const KIT = {
-  ball: { name: 'Snowball', up: 'Yellow Snowballs', d: 'Hits the rider ahead and slows them down.', d2: 'Three at once, for the next three riders ahead.', out: 'Jump, or swerve just before it lands', hit: 'Snowball in the face', trick: 'Bullseye', aim: 1, color: '#8fe6ff' },
-  lax: { name: 'Laxative', up: 'Double Dose', d: 'You leave a brown trail. Riders who touch it slip.', d2: 'The trail is twice as wide and lasts longer.', out: 'Steer around the trail, or jump over it', hit: 'You rode through it', trick: 'Skid Mark', color: '#a8662a' },
-  stew: { name: 'Bean Stew', up: 'Second Helping', d: 'A fart pushes you forward. The cloud chokes riders behind you.', d2: 'A longer push and a much bigger cloud.', out: 'Swing out of the green cloud', hit: 'You breathed it in', trick: 'Gas Attack', color: '#9dff4a' },
-  plunger: { name: 'Plunger', up: 'Used Plunger', d: 'Sticks to the rider ahead and pulls you up to them.', d2: 'Reaches further, pulls harder and slows them more.', out: 'Jump just before it lands', hit: 'Plunger on your back', trick: 'Suction', aim: 1, color: '#ff5a3c' },
-  loo: { name: 'Portaloo', up: 'Festival Season', d: 'Drops on the rider ahead. They steer from inside, seeing almost nothing.', d2: 'Two at once, for the next two riders ahead.', out: 'Swerve when the shadow gets small', hit: 'You are in a Portaloo', trick: 'Occupied', aim: 1, color: '#4fb4ff' },
-  salami: { name: 'Frozen Salami', up: 'Family Size', d: 'Slaps every rider right beside you off their line.', d2: 'Reaches further and slaps twice.', out: 'Keep your distance', hit: 'Salami to the face', trick: 'Slapped', near: 1, color: '#ff8f9c' },
+  ball: { name: 'Snowball', up: 'Triple Snowball', d: 'Buries the rider ahead in snow. They are blinded and slow for three seconds.', d2: 'Three at once, for the next three riders ahead.', out: 'Jump, or swerve just before it lands', hit: 'Snowball in the face', trick: 'Bullseye', aim: 1, color: '#8fe6ff' },
+  banana: { name: 'Banana', up: 'Whole Bunch', d: 'Drops four peels behind you. Whoever hits one spins around and nearly stops.', d2: 'Drops seven peels, right across the track.', out: 'Steer around the peels, or jump over them', hit: 'You slipped on a banana', trick: 'Slippery', color: '#ffe14a' },
+  plunger: { name: 'Plunger', up: 'Royal Plunger', d: 'Sticks to the rider ahead, drags them back and slings you far past them.', d2: 'Reaches further and slings you even harder.', out: 'Jump just before it lands', hit: 'Plunger on your back', trick: 'Suction', aim: 1, parts: 2, color: '#ff5a3c' },
+  loo: { name: 'Portaloo', up: 'Festival Season', d: 'Locks the rider ahead in a toilet cabin. They slide on slowly, seeing almost nothing.', d2: 'Two at once, for the next two riders ahead.', out: 'Swerve when the shadow gets small', hit: 'You are in a Portaloo', trick: 'Occupied', aim: 1, color: '#4fb4ff' },
+  salami: { name: 'Frozen Salami', up: 'Family Size', d: 'Slaps every rider right beside you out of the race for a moment. Each hit pushes you forward.', d2: 'Reaches further and slaps twice.', out: 'Keep your distance', hit: 'Salami to the face', trick: 'Slapped', near: 1, color: '#ff8f9c' },
 };
 export const KINDS = Object.keys(KIT);
+export const price = id => (KIT[id].parts || 1) * COST;
 /** The numbers behind it, for the plain and the upgraded version. Tuned with arena.mjs. */
 export const P = {
-  ball: [{ n: 1, keep: .58, wob: 1 }, { n: 3, keep: .58, wob: 1 }],
-  lax: [{ t: 5, wide: 0, keep: .66, slick: 1 }, { t: 6.5, wide: 1.5, keep: .66, slick: 1 }],
-  stew: [{ t: 1.7, a: 6, cap: 1.16, R: 3.2 }, { t: 2.6, a: 7, cap: 1.2, R: 4.6 }],
-  plunger: [{ reach: 110, t: 1.8, a: 8, cap: 1.2, drag: .13 }, { reach: 200, t: 2.4, a: 10, cap: 1.25, drag: .26 }],
-  loo: [{ n: 1, t: 2.2, keep: .84 }, { n: 2, t: 2.2, keep: .84 }],
-  salami: [{ R: 7, n: 1, keep: .78 }, { R: 9.4, n: 2, keep: .78 }],
+  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 1 }],
+  banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2 }],
+  plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }, { reach: 200, t: 3.6, a: 18, cap: 1.6, top: 17, sling: 1.8, slow: 1.6 }],
+  loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: .5 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: .5 }],
+  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.7 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 2.2 }],
 };
-const REACH = 150, SAFE = 3.2; // metres abilities can aim, seconds of peace after a hit
-PATCH.spill = { R: 2.6, life: 14 };
+const REACH = 150, SAFE = 5, FLUSH = .95, WEIGH = 2.2; // metres abilities can aim, seconds of peace after a hit, how fast a weighed down rider loses speed
+PATCH.peel = { R: 1.7, life: 45 };
 
-// ---- the start: hold your pressure ----
-/** What the needle has to hit. The same for everybody in a race, never the same twice. z: where the green begins, w: how wide it is, T: seconds from empty to bursting, a: how much the needle speeds up on the way. */
-export const gaugeOf = rnd => ({ z: .42 + rnd() * .3, w: .07 + rnd() * .03, T: .8 + rnd() * .75, a: 1 + rnd() * .8 });
-export const NEAR = .1; // either side of the green
-/** Speed over the line in m/s, and seconds of push after it. */
-export const LAUNCH = { green: { v: 21, push: 1.1 }, near: { v: 18, push: .4 }, none: { v: 14, push: 0 }, burst: { v: 7, push: 0 } };
-export class Squeeze {
-  constructor(q) { this.q = q; this.t = 0; this.x = 0; this.end = ''; this.on = false; }
-  /** hold: the jump button. Letting go settles it, and so does waiting too long. */
-  step(dt, hold) {
-    if (this.end) return; if (hold) { this.on = true; this.t += dt; this.x = Math.min(1, (this.t / this.q.T) ** this.q.a); if (this.x >= 1) this.end = 'burst'; } else if (this.on) { this.on = false; if (this.x < .1) this.t = this.x = 0; /* only touched it */ else this.settle(); }
+// ---- the start: the burning fuse ----
+// Everybody stands on a powder keg. A spark runs along a winding fuse towards it, and when it gets there the keg blows: that is GO.
+// Jump just before the bang and the blast throws you forward. Too early and you are back down before it comes, too late and you get all of it.
+export const SHAPES = ['waves', 'loops', 'zigzag', 'spiral'], WET = 0, ROPE = 1, POWDER = 2, PACE = [.42, 1, 1.95];
+/** The fuse of a race, from a number that everybody in it has. T: seconds it burns. legs: [share of its length, what it is there, seconds the spark dies down at the end of it]. w: seconds before the bang that are perfect. */
+export function fuseOf(seed) {
+  const rnd = rng(seed), n = 4 + (rnd() * 3 | 0), legs = []; let last = ROPE; for (let i = 0; i < n; i++) { const k = i === n - 1 ? last === ROPE && rnd() < .6 ? POWDER : ROPE : [WET, ROPE, POWDER].filter(x => x !== last)[rnd() * 2 | 0]; legs.push([i === n - 1 ? .16 + rnd() * .06 : .1 + rnd() * .14, k, 0]); last = k; }
+  const sum = legs.reduce((a, l) => a + l[0], 0); for (const l of legs) l[0] = Math.round(l[0] / sum * 1000) / 1000; const o = 1 + (rnd() * (n - 2) | 0); legs[o][2] = Math.round((.2 + rnd() * .3) * 100) / 100; // it nearly goes out once
+  return { shape: SHAPES[rnd() * SHAPES.length | 0], flip: rnd() < .5, z: rnd() * 1e6 | 0, T: Math.round((2.7 + rnd() * 1.6) * 100) / 100, w: Math.round((.1 + rnd() * .04) * 1000) / 1000, legs };
+}
+export const NEAR = .2; // seconds before the perfect part that are still good
+/** Speed over the line in m/s, seconds of push after it, and how hard the blast throws you up. */
+export const LAUNCH = { green: { v: 21, push: 1.1, up: 7 }, near: { v: 18, push: .4, up: 4 }, none: { v: 14, push: 0, up: 0 }, burst: { v: 7, push: 0, up: 2.5 } };
+export class Spark {
+  constructor(q) {
+    q = this.q = typeof q === 'number' ? fuseOf(q) : q; this.left = 9; this.end = ''; this.held = true; this.at = 0; let t = 0, x = 0; this.K = [[0, 0]]; const slow = q.legs.reduce((a, [l, k]) => a + l / PACE[k], 0), rest = q.legs.reduce((a, l) => a + l[2], 0);
+    for (const [l, k, stop] of q.legs) { t += l / PACE[k] / slow * (q.T - rest); x += l; this.K.push([t, Math.min(1, x)]); if (stop) { t += stop; this.K.push([t, Math.min(1, x + .004)]); } } this.K.at(-1)[1] = 1;
   }
-  settle() { const { z, w } = this.q, x = this.x; this.end ||= x < .1 ? 'none' : x < z - NEAR ? 'none' : x < z ? 'near' : x <= z + w ? 'green' : x <= z + w + NEAR ? 'near' : 'burst'; return this.end; }
+  get lit() { return this.left <= this.q.T; }
+  /** How far along the fuse the spark is, `left` seconds before the bang. */
+  where(left) { const t = this.q.T - left, K = this.K; if (t <= 0) return 0; for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const [a, x] = K[i - 1], [b, y] = K[i]; return x + (y - x) * (t - a) / Math.max(1e-6, b - a); } return 1; }
+  /** left: seconds until the bang. hold: the jump button. Pressing it settles things, once. */
+  step(left, hold) { const tap = hold && !this.held; this.held = hold; this.left = left; const x = this.where(left); this.fast = (x - this.at); this.at = x; if (tap && this.lit && !this.end) { this.end = left <= this.q.w ? 'green' : left <= this.q.w + NEAR ? 'near' : 'none'; this.off = left; } return this.end; }
+  /** The bang. Whoever still stands there gets it. */
+  bang() { return this.end ||= 'burst'; }
   /** What a computer rider makes of it. k: skill, 0 to 1. */
   static luck(k, rnd = Math.random) { const r = rnd(); return r < .12 + .55 * k ? 'green' : r < .5 + .4 * k ? 'near' : r < .9 + .08 * k ? 'none' : 'burst'; }
 }
@@ -57,8 +69,8 @@ const mix = (a, rnd) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { c
 /** Seats are numbers from 0. Everything here is plain data, so it can travel between players as it is. */
 export class Match {
   constructor(n = 6, rnd = Math.random) {
-    this.rnd = rnd; const deal = mix([...KINDS].sort((a, b) => a < b ? -1 : 1), rnd);
-    this.d = { gauge: [0, 1, 2].map(() => gaugeOf(rnd)), grid: [0, 1, 2].map(() => mix([0, 1, 2, 3, 4, 5], rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % 6], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+    this.rnd = rnd; const K = [...KINDS].sort((a, b) => a < b ? -1 : 1), deal = mix([...K, K[rnd() * K.length | 0]], rnd); // five abilities, six riders: one is dealt twice
+    this.d = { fuse: [0, 1, 2].map(() => 1 + rnd() * 999998 | 0), grid: [0, 1, 2].map(() => mix([0, 1, 2, 3, 4, 5], rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % deal.length], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
   }
   get final() { return this.d.race === 2; }
   get over() { return this.d.places.length === 3; }
@@ -97,8 +109,8 @@ export class Match {
 export class Brown extends Items {
   /** racers have kit: [{ id, lv }, or null]. me: the player on this machine. */
   constructor(racers, me, rnd = Math.random) {
-    super(racers, me, rnd); this.spare = !!me; this.feed = []; this.most = 160;
-    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = r.rest = 0; r.human = r === me; r.wait = 3 + rnd() * 2; r.swings = 0; r.gas = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
+    super(racers, me, rnd); hangKegs(M.course); this.spare = !!me; this.feed = []; this.most = 160;
+    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = r.rest = 0; r.human = r === me; r.wait = 3 + rnd() * 2; r.swings = 0; r.peels = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
   }
   /** How much of the bar is there: the Fuse, or what is left of a lit one. */
   bar(S) { return S.od > 0 ? S.det > 0 ? 1 : S.od / TUNE.litTime : S.meter; }
@@ -107,18 +119,17 @@ export class Brown extends Items {
   }
   /** What pressing the button would do: 'ready', or what is missing: 'empty', 'poor', 'wait', 'alone'. */
   state(r, slot) {
-    const k = r.kit[slot]; if (!k) return 'empty'; if (this.bar(r.sim) < COST - .001) return 'poor'; if (r.cd > 0) return 'wait'; if (KIT[k.id].aim && !this.goals(r, k).length) return 'alone'; return 'ready';
+    const k = r.kit[slot]; if (!k) return 'empty'; if (this.bar(r.sim) < price(k.id) - .001) return 'poor'; if (r.cd > 0) return 'wait'; if (KIT[k.id].aim && !this.goals(r, k).length) return 'alone'; return 'ready';
   }
   /** told: another player's rider did it, and this is who they aimed at. */
   use(r, slot, told = null) {
     const S = r.sim, k = told ? told.k : r.kit[slot]; if (!k) return false; const id = k.id, q = P[id][k.lv - 1];
-    if (!told) { if (S.oob > 0 || S.mode === 'crash' || r.done) return false; const st = this.state(r, slot); if (st !== 'ready') { S.emit('dry', { slot, st, id }); return false; } if (S.od > 0) { if (!S.det) S.od = Math.max(.01, S.od - TUNE.litTime * COST); } else S.meter = Math.max(0, S.meter - COST); }
+    if (!told) { if (S.oob > 0 || S.mode === 'crash' || r.done) return false; const st = this.state(r, slot); if (st !== 'ready') { S.emit('dry', { slot, st, id }); return false; } if (S.od > 0) { if (!S.det) S.od = Math.max(.01, S.od - TUNE.litTime * price(id)); } else S.meter = Math.max(0, S.meter - price(id)); }
     const to = told ? told.to : this.goals(r, k); r.cd = WAIT; r.wait = .8 + this.rnd() * 1.6; r.tally.used++; r.tally.by[id] = (r.tally.by[id] || 0) + 1; S.emit('useItem', { id, lv: k.lv, slot }); if (!told) this.onUse?.(r, k, to);
     if (id === 'ball') to.forEach((x, i) => { this.shoot(r, x, 'ball'); const b = this.shots.at(-1); b.T += i * .22; b.lv = k.lv; });
-    if (id === 'lax') { r.trail = new Set(); r.lax = q.t; r.laxLv = k.lv; r.drop = .5; }
-    if (id === 'stew') { S.push = { t: q.t, a: q.a, cap: q.cap }; r.gas = q.t; r.gasLv = k.lv; r.drop = 0; r.stink = new Set(); }
+    if (id === 'banana') { r.peels = q.n; r.peelQ = q; r.drop = .1; }
     if (id === 'salami') { S.shoveT = .5; r.swing = .5; r.swung = false; r.swings = q.n - 1; r.reach = q.R; }
-    if (id === 'plunger') for (const x of to) { this.lines.push({ id: ++this.id, r, to: x, t: 0, T: .55, on: false, q }); this.near(x); }
+    if (id === 'plunger') for (const x of to) { this.lines.push({ id: ++this.id, r, to: x, t: 0, T: .55, on: false, q, k: k.lv }); this.near(x); }
     if (id === 'loo') to.forEach((x, i) => { this.loos.push({ id: ++this.id, r, to: x, t: -i * .25, T: 1.5, x: 0, y: 0, z: 0 }); this.near(x); });
     return true;
   }
@@ -129,20 +140,20 @@ export class Brown extends Items {
   /** A hit gets through unless the rider was hit a moment ago. */
   strike(x, by, how, told = false) {
     const S = x.sim; if (x.net && !told) return false; if (!told && (S.immune > 0 || S.hitCd > 0 || S.oob > 0 || S.mode === 'crash' || x.done)) return false;
-    S.hitCd = SAFE; if (!told) this.onStrike?.(x, by, how); x.tally.taken++; const net = !!x.net, kind = { brown: 'lax', cloud: 'stew', spill: 'loo' }[how] || how, mine = by && by !== x;
-    if (mine) { by.tally.hits++; if (!by.net && by.sim.mode !== 'crash' && by.sim.oob <= 0) by.sim.addTrick(KIT[kind].trick, 300); this.onHit?.(x, by); } this.log(by, kind, x);
+    S.hitCd = SAFE; if (!told) this.onStrike?.(x, by, how); x.tally.taken++; const net = !!x.net, kind = how === 'peel' ? 'banana' : how, mine = by && by !== x;
+    if (mine) { by.tally.hits++; if (!by.net && by.sim.mode !== 'crash' && by.sim.oob <= 0) by.sim.addTrick(KIT[kind].trick, 300); if (!by.net && by.sim.mode !== 'crash' && by.sim.push.t < P[kind][0].push) by.sim.push = { t: P[kind][0].push, a: 14, cap: 1.35 }; this.onHit?.(x, by); } this.log(by, kind, x);
     S.push.t = 0; S.emit('hurt', { by: by?.def.name, me: by === this.me, how, kind }); // on another player's rider only what can be seen of it: what it does to them is up to their own machine
     const v = k => { if (net) return; if (S.mode === 'rail') S.railV *= k; else { S.vel.x *= k; S.vel.z *= k; } }, q = P[kind][0]; if (!net) S.dropCombo();
-    if (how === 'ball') { S.wobble = q.wob; S.smear = 1.6; S.stain = 'spit'; v(q.keep); }
-    if (how === 'brown') { S.slick = q.slick; S.wobble = .4; v(q.keep); S.dirty = 4.5; S.smear = 2.2; S.stain = 'poo'; }
-    if (how === 'spill') { S.slick = .7; v(.86); S.dirty = 4.5; }
-    if (how === 'cloud') { S.choke = 1.6; v(.88); if (!net) S.meter = Math.max(0, S.meter - .06); }
+    this.weigh(S, q); if (how === 'ball') { S.wobble = q.wob; S.smear = q.slow; S.stain = 'snow'; S.snowed = q.slow; v(q.keep); }
+    if (how === 'peel') { S.slick = S.whirl = S.whirlT = q.spin; v(q.keep); }
     if (how === 'loo') { S.loo = q.t; x.boxed = by; if (!S.player) S.blind = q.t * .7; v(q.keep); }
-    if (how === 'salami') { if (!net) this.fling(S, 8); v(q.keep); }
+    if (how === 'salami') { if (!net) this.fling(S, 9); v(q.keep); }
     return true;
   }
+  /** Too much on the board to go fast: over `top` m/s the rider loses speed for `slow` seconds. */
+  weigh(S, q, t = q.slow) { S.heavy = t; S.heavyTop = q.top; }
   /** Another player's machine tells what happened to their rider. */
-  hear(x, by, how) { const h = this.lines.find(h => h.to === x && h.r === by && !h.told); if (how === 'missed' || how === 'held') { if (h) h.told = how === 'held' ? 'hit' : 'miss'; return; } if (how === 'plunger') { if (h) h.told = 'hit'; if (by) this.stick(x, by, true); return; } this.strike(x, by, how, true); }
+  hear(x, by, how) { const h = this.lines.find(h => h.to === x && h.r === by && !h.told); if (how === 'missed' || how === 'held') { if (h) h.told = how === 'held' ? 'hit' : 'miss'; return; } if (how === 'plunger') { if (h) h.told = 'hit'; if (by) this.stick(x, by, true); return; } if (how === 'peel') { let b = null; for (const m of this.patches) if (m.r === by && Math.abs(m.s - x.sim.s) < 60 && (!b || Math.abs(m.s - x.sim.s) < Math.abs(b.s - x.sim.s))) b = m; if (b) this.eaten(b, x); } this.strike(x, by, how, true); }
   /** Who did what to whom, newest last, for the list on the screen. */
   log(by, id, to) { this.feed.push({ by, id, to, t: this.time }); if (this.feed.length > 4) this.feed.shift(); }
 
@@ -156,41 +167,42 @@ export class Brown extends Items {
     const S = r.sim, id = k.id, q = P[id][k.lv - 1], to = this.goals(r, k), others = this.racers.filter(x => x !== r && !x.done && x.sim.oob <= 0 && x.sim.hitCd <= 0), gap = x => x.sim.s - S.s; if (this.spare && to.some(x => x.human && x.rest > 0)) return false;
     if (id === 'ball' || id === 'loo') return to.some(x => x.sim.hitCd <= 0 && (x.sim.mode === 'ground' || this.rnd() < .3));
     if (id === 'plunger') return to[0] && gap(to[0]) > 14 && S.mode === 'ground'; if (id === 'salami') return others.some(x => x.sim.pos.distanceTo(S.pos) < q.R - 1.2);
-    const back = others.some(x => gap(x) < -5 && gap(x) > -60); if (id === 'lax') return back && S.mode === 'ground'; return S.mode === 'ground' && Math.abs(S.input.steer) < .35;
+    const back = others.some(x => gap(x) < -5 && gap(x) > -60); return back && S.mode === 'ground';
   }
 
   step(dt) {
     this.time += dt; this.meCd -= dt;
+    for (const r of this.racers) { const S = r.sim; if (!(S.heavy > 0)) continue; S.heavy -= dt; if (r.net || S.mode === 'crash' || S.oob > 0) continue; if (S.mode === 'rail') S.railV = Math.min(S.railV, lerp(S.railV, S.heavyTop, WEIGH * dt)); else { const v = Math.hypot(S.vel.x, S.vel.z); if (v > S.heavyTop) { const k = 1 - WEIGH * dt * (1 - S.heavyTop / v); S.vel.x *= k; S.vel.z *= k; } } }
     for (const r of this.racers) {
-      const S = r.sim; r.cd -= dt; r.rest -= dt; for (const k of ['loo', 'smear', 'choke', 'dirty']) if (S[k] > 0) { S[k] = Math.max(0, S[k] - dt); if (k === 'loo' && !S.loo) this.tip(r); } if (S.mode === 'crash' && S.dirty > 1.2) S.dirty = 1.2;
-      if (S.oob > 0) r.off = true; else if (r.off) { r.off = false; this.clean(S); r.lax = r.gas = r.swing = r.swings = 0; } if (S.choke > 0 && S.mode === 'ground') S.vel.multiplyScalar(1 - .12 * dt);
-      if (r.lax > 0) { r.lax -= dt; if ((r.drop -= dt) <= 0) { r.drop = .16; if (S.mode === 'ground') { const w = P.lax[r.laxLv - 1].wide; for (const o of w ? [-w, w] : [0]) this.leave(r, 'brown', 1.6, o, r.trail); S.emit('squirt'); } } }
-      if (r.gas > 0) { r.gas -= dt; if ((r.drop -= dt) <= 0) { r.drop = .2; this.leave(r, 'cloud', 2, 0, r.stink, P.stew[r.gasLv - 1].R); } }
+      const S = r.sim; r.cd -= dt; r.rest -= dt; for (const k of ['loo', 'smear', 'whirl', 'soot', 'snowed']) if (S[k] > 0) { const was = S[k]; S[k] = Math.max(0, was - dt); if (k === 'loo') { if (was > FLUSH && S.loo <= FLUSH) S.emit('flush'); if (!S.loo) S.emit('freed'); } }
+      if (S.oob > 0) r.off = true; else if (r.off) { r.off = false; this.clean(S); S.whirl = S.soot = S.snowed = S.heavy = r.peels = r.swing = r.swings = 0; }
+      if (r.peels > 0 && (r.drop -= dt) <= 0) { const q = r.peelQ, i = q.n - r.peels--; r.drop = q.gap; if (this.leave(r, 'peel', 1.6, (i % 2 ? 1 : -1) * Math.ceil(i / 2) * q.wide)) S.emit('peel'); }
       if (r.swing > 0) { r.swing -= dt; if (r.swing < .3 && !r.swung) { r.swung = true; let n = 0; for (const x of this.racers) if (x !== r && x.sim.pos.distanceTo(S.pos) < r.reach && (x.net || this.strike(x, r, 'salami'))) n++; S.emit('slap', { n }); } if (r.swing <= 0 && r.swings > 0) { r.swings--; S.shoveT = r.swing = .5; r.swung = false; } }
     }
     this.fly(dt); this.pull(dt); this.drop(dt); this.floor(dt); if (this.me) this.watch(this.me);
   }
-  /** The Portaloo falls over, and what was in it ends up on the snow. */
-  tip(r) { const by = r.boxed || r, m = super.lay(r, 'spill', 1); if (m) { m.met = new Set([r]); m.r = by; } r.sim.emit('tip'); }
-  /** Something left on the snow, `off` metres to the side. met: who it can't get (again). */
-  leave(r, kind, back, off, met, R = 0) { const S = r.sim, p = S.p; S.p += off; const m = super.lay(r, kind, back); S.p = p; if (m) { m.met = met; m.R = R; } }
+  /** Something left on the snow, `off` metres to the side. */
+  leave(r, kind, back, off) { const S = r.sim, p = S.p; S.p += off; const m = super.lay(r, kind, back); S.p = p; return m; }
+  /** Somebody slipped on it, so it is gone. */
+  eaten(m, x) { m.dead = true; x.sim.emit('peelfly', { x: m.x, y: m.y, z: m.z }); }
   pull(dt) {
     for (const h of this.lines) {
       const A = h.r.sim, B = h.to.sim, q = h.q; h.t += dt; if (h.t < h.T) continue;
       if (!h.on) {
         const far = !!h.to.net; if (far && !h.told && h.t < h.T + 1) continue; // it hangs there until their machine says whether it stuck
-        h.on = true; h.T = Math.max(h.T, far ? h.t - dt : 0); if (far ? h.told !== 'hit' : B.mode === 'air' && B.airT < 1.2) { if (!far) this.onStrike?.(h.to, h.r, 'missed'); B.emit('dodged'); h.dead = true; continue; } if (!far) { if (this.stick(h.to, h.r)) h.drag = true; else this.onStrike?.(h.to, h.r, 'held'); } A.push = { t: q.t, a: q.a, cap: q.cap };
+        h.on = true; h.T = Math.max(h.T, far ? h.t - dt : 0); if (far ? h.told !== 'hit' : B.mode === 'air' && B.airT < 1.2) { if (!far) this.onStrike?.(h.to, h.r, 'missed'); B.emit('dodged'); h.dead = true; continue; } if (!far) { if (this.stick(h.to, h.r)) { h.drag = true; this.weigh(B, q, q.t); } else this.onStrike?.(h.to, h.r, 'held'); } A.push = { t: q.t, a: q.a, cap: q.cap };
       }
-      if (h.drag && B.mode === 'ground') B.vel.multiplyScalar(1 - q.drag * dt); if (h.t > h.T + q.t || A.s > B.s - 2 || A.mode === 'crash' || h.to.done || B.oob > 0) { h.dead = true; A.push.t = Math.min(A.push.t, .5); A.emit('unstick', { to: h.drag ? h.to : null }); }
+      const past = A.s > B.s - 2; if (!past && h.t <= h.T + q.t && A.mode !== 'crash' && !h.to.done && B.oob <= 0) continue;
+      h.dead = true; if (h.drag) this.weigh(B, q, past ? q.slow : .4); A.push = past ? { t: q.sling, a: q.a, cap: q.cap } : { t: .5, a: q.a, cap: q.cap }; A.emit('unstick', { to: h.drag ? h.to : null, past }); // up to them: let go and fly past
     }
     this.lines = this.lines.filter(h => !h.dead);
   }
   /** The plunger holds on to somebody: no slip, just a drag. */
-  stick(x, by, told = false) { const S = x.sim; if (!told && S.hitCd > 0) return false; if (!told) this.onStrike?.(x, by, 'plunger'); S.hitCd = 1; x.tally.taken++; by.tally.hits++; if (!by.net) by.sim.addTrick(KIT.plunger.trick, 300); this.onHit?.(x, by); this.log(by, 'plunger', x); S.emit('hurt', { by: by.def.name, me: by === this.me, how: 'plunger', kind: 'plunger' }); return true; }
+  stick(x, by, told = false) { const S = x.sim; if (!told && S.hitCd > 0) return false; if (!told) this.onStrike?.(x, by, 'plunger'); S.hitCd = 1; x.tally.taken++; by.tally.hits++; if (!by.net) by.sim.addTrick(KIT.plunger.trick, 300); this.onHit?.(x, by); this.log(by, 'plunger', x); S.emit('hurt', { by: by.def.name, me: by === this.me, how: 'plunger', kind: 'plunger' }); S.hitCd = SAFE; return true; }
   floor(dt) {
     for (const m of this.patches) {
       m.t += dt; const L = PATCH[m.kind]; if (m.t > L.life) { m.dead = true; continue; } if (m.t < .25) continue;
-      for (const r of this.racers) { const S = r.sim; if (Math.abs(S.s - m.s) > 6 || r === m.r || m.met.has(r) || S.mode === 'crash' || m.kind !== 'cloud' && S.mode !== 'ground') continue; const dx = S.pos.x - m.x, dz = S.pos.z - m.z, R = (m.R || L.R) * (m.kind === 'cloud' ? Math.min(1, .4 + m.t) : 1); if (dx * dx + dz * dz > R * R || S.pos.y - m.y > 3) continue; m.met.add(r); this.strike(r, m.r, m.kind); }
+      for (const r of this.racers) { const S = r.sim; if (Math.abs(S.s - m.s) > 6 || r === m.r || m.met.has(r) || S.mode !== 'ground') continue; const dx = S.pos.x - m.x, dz = S.pos.z - m.z; if (dx * dx + dz * dz > L.R * L.R || S.pos.y - m.y > 3) continue; m.met.add(r); if (this.strike(r, m.r, m.kind)) { this.eaten(m, r); break; } }
     }
     this.patches = this.patches.filter(m => !m.dead);
   }
@@ -199,7 +211,7 @@ export class Brown extends Items {
     let t = null; const S = R.sim, add = (key, by, id, left, of) => { if (!t || left < t.left) t = { key, kind: `${by.def.name}'s ${KIT[id].name}`, left, of, how: KIT[id].out }; };
     if (!R.done && S.oob <= 0 && S.mode !== 'crash') {
       for (const b of this.shots) if (b.to === R) add('s' + b.id, b.r, 'ball', b.T - b.t, b.T); for (const h of this.lines) if (h.to === R && !h.on) add('h' + h.id, h.r, 'plunger', h.T - h.t, h.T); for (const o of this.loos) if (o.to === R) add('l' + o.id, o.r, 'loo', o.T - o.t, o.T);
-      if (S.mode === 'ground' && S.speed > 6 && S.hitCd <= 0) for (const m of this.patches) if (m.r !== R && !m.met.has(R)) { const left = (m.s - S.s) / S.speed; if (left < 0 || left > 1.3) continue; const x = S.pos.x + S.vel.x * left - m.x, z = S.pos.z + S.vel.z * left - m.z; if (x * x + z * z < ((m.R || PATCH[m.kind].R) + 1.4) ** 2) add(m.kind + m.r.seat, m.r, { brown: 'lax', cloud: 'stew', spill: 'loo' }[m.kind], left, 1.3); }
+      if (S.mode === 'ground' && S.speed > 6 && S.hitCd <= 0) for (const m of this.patches) if (m.r !== R && !m.met.has(R)) { const left = (m.s - S.s) / S.speed; if (left < 0 || left > 1.3) continue; const x = S.pos.x + S.vel.x * left - m.x, z = S.pos.z + S.vel.z * left - m.z; if (x * x + z * z < (PATCH[m.kind].R + 1) ** 2) add(m.kind + m.r.seat, m.r, 'banana', left, 1.3); }
     }
     if (t && t.key !== this.last) S.emit('threat', { kind: t.kind }); this.last = t?.key || null; this.threat = t;
   }

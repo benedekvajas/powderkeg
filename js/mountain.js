@@ -187,7 +187,7 @@ function blur(a, r, passes = 2) {
   }
   return a;
 }
-export const kickers = [], rails = [], pits = [], shelves = [], isles = [], drops = [], rolls = [], gullies = [], pads = [], boxes = [];
+export const kickers = [], rails = [], pits = [], shelves = [], isles = [], drops = [], rolls = [], gullies = [], pads = [], boxes = [], gates = [];
 const at = (a, s) => { s = clamp(s, 0, N); const i = s | 0; return a[i] + (a[i + 1] - a[i]) * (s - i); };
 export const widthAt = s => at(T.W, s);
 export const pipeAt = s => at(T.pipe, s);
@@ -331,6 +331,7 @@ export const obBucket = new Map();
 const nearFeature = (s, p, m) => kickers.some(k => s > k.s - 30 && s < k.s + k.len + 140 && Math.abs(p - k.p) < k.w / 2 + m) || rails.some(r => s > r.s - 20 && s < r.end + 15 && Math.abs(p - lerp(r.p0, r.p1, clamp((s - r.s) / r.len))) < m + 1.5) || pits.some(q => s > q.s - 40 && s < q.s + q.len + 30);
 const addOb = (s, p, r, kind, scale, h = 6, onRoute = false) => {
   if (!onRoute && (routeNear(s, p, r * scale + 1.6) || rails.some(q => q.fast && s > q.s - 6 && s < q.end + 70 && Math.abs(p - lerp(q.p0, q.p1, clamp((s - q.s) / q.len))) < 6))) return;
+  if (course.solid && !onRoute && kickers.some(k => s > k.s - 90 && s < k.s && Math.abs(p - k.p) < k.w / 2 + 4)) return; // the run-up to a jump is clear
   const w = toWorld(s, p, { x: 0, y: 0, z: 0 });
   const o = { s, p, r, kind, scale, x: w.x, z: w.z, y: terrain(s, p), h };
   obstacles.push(o);
@@ -340,7 +341,7 @@ const addOb = (s, p, r, kind, scale, h = 6, onRoute = false) => {
 /** The sparks over a ramp hang on the flight of a perfect jump. slow: nobody gets them lower than this speed. usual: where they wait until a rider comes close. Speeds in m/s. */
 export const ARC = { n: 5, f: [.14, .3, .46, .62, .78], slow: 28, usual: 36, push: 2, g: 18,
   // Where the stick bends the flight, the kegs over a big jump zigzag: out to one side, across to the other and back, so somebody has to steer after them. A steady push of `push2` m/s2 that changes sides at these parts of the flight. Short jumps have only time for a hook
-  f2: [.14, .31, .48, .65, .82], push2: 22, wide: 6.8,
+  f2: [.14, .31, .48, .65, .82], push2: 20, wide: 6,
   turns(T) { const k = clamp((T - 1.6) / 1), a = .26 - .12 * k, b = .62 - .12 * k; return [a, b, b + .36]; },
   power: T => Math.min(ARC.push2, ARC.wide / (.0262 * T * T)) * clamp((T - .8) / .4),
   /** The push at part u of a flight of T seconds. */
@@ -361,6 +362,8 @@ export function flight(k, v, rel, p, pop = 9.3, side = 0) {
   for (; T < 5; T += .1) { const q = at(T); if (q.y < hAs(q.x, q.z, null)) break; } B = side; return { at, T };
 }
 export function arcOver(...a) { const f = flight(...a); return (a[5] ? ARC.f2 : ARC.f).map(u => { const q = f.at(f.T * u); q.y += .9; return q; }); }
+/** Holes that the track goes through on courses where things are solid: tunnels, the skull, the way into the mountain and the big toilet. From s to `to`, w metres free to each side and h metres high. */
+const holes = () => SECTIONS.flatMap(q => [q.tunnel && { s: q.from, to: q.to, w: Math.min(14.4, q.W - 1), h: 10.4 }, q.skull && { s: q.from + 250, to: q.from + 290, w: widthAt(q.from + 268) - 4.5, h: 12.5 }, q.cone && { s: q.to - 8, to: q.to, w: 12.5, h: 10 }, q.flush && { s: q.to - 9, to: q.to + 6, w: 11, h: 9 }]).filter(Boolean);
 /** Lay out a course: tables, features, routes, rails, obstacles and pickups. */
 function build() {
   N = LENGTH + 700;
@@ -456,7 +459,8 @@ function build() {
       }
     }
     for (const r of ROUTES) for (const [s, d] of r.ob) { const z = zoneAt(s).id; addOb(s, routeP(r, s) + d, z === 'crown' ? .9 : .5, z === 'crown' ? 'rock' : 'tree', z === 'crown' ? .75 : .8, 6, true); }
-    // Embers: along rails, over ramps, and trails that show the line
+    gates.length = 0; if (course.solid) gates.push(...holes());
+  // Embers: along rails, over ramps, and trails that show the line
     if (course.plain && !course.gaps) return;
     const add = (s, p, up) => { const w = toWorld(s, p, { x: 0, y: 0, z: 0 }); pickups.push({ s, p, x: w.x, y: terrain(s, p) + up, z: w.z }); };
     for (const r of rails) for (let i = 1; i <= 4; i++) { const q = railPoint(r, r.total * i / 5, {}); pickups.push({ s: lerp(r.s, r.end, i / 5), p: lerp(r.p0, r.p1, smooth(0, 1, i / 5)), x: q.x, y: q.y + 1.1, z: q.z }); }
@@ -464,9 +468,9 @@ function build() {
     for (const q of SECTIONS) if (q.pipe) for (let s = q.from + 40; s < q.to - 30; s += 28) add(s, (Math.round(s / 28) % 2 ? 1 : -1) * 13.6, 10.5);
     if (!course.plain) for (let s = 120; s < LENGTH - 350; s += 62) { const W = widthAt(s), p0 = (rnd() * 2 - 1) * (W - 7); if (pipeAt(s) > .05 || nearFeature(s, p0, 2)) continue; for (let i = 0; i < 3; i++) add(s + i * 6, p0, 1); }
     for (const r of ROUTES) for (let s = r.s0 + 34; s < r.s1 - 8; s += 13) add(s, routeP(r, s), 1);
-    pickups.sort((a, b) => a.s - b.s);
-    pickups.forEach((p, i) => { p.i = i; if (p.k) (p.k.sparks ||= [])[p.j] = i; });
+    sortPickups();
 }
+export function sortPickups() { pickups.sort((a, b) => a.s - b.s); pickups.forEach((p, i) => { p.i = i; if (p.k) (p.k.sparks ||= [])[p.j] = i; }); }
 /** Switch to another course ({ id, zone, sections, routes, ... }), or back to the mountain. */
 export function use(c) {
   c = c || MAIN; if (c === course && N) return false; if (!c.laid) lay(c);

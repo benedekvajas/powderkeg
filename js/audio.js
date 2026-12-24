@@ -9,6 +9,7 @@ const KEYED = { trick: 0, bank: 0, bankbig: 0, lit: 9, go: 9, super: 9, rocket: 
 const DUCK = { boom: .25, lit: .45, crash: .5, mine: .6, super: .7, rocket: .75 }; // the music steps back for the big ones
 const semis = n => Math.pow(2, n / 12), near = n => ((n + 6) % 12 + 12) % 12 - 6;
 
+const OLD = { hock: 'throw', eat: 'gulp', whistle: 'throw', gurgle: 'squelch', fartlong: 'fart1', fartbig: 'fart1', wet0: 'fart0', wet1: 'toot', wet2: 'squelch', smack: 'slap', splatwet: 'splat', squelch2: 'squelch', cough: 'toot', slam: 'loo', suck: 'plop', puke: 'squelch', eww: 'low', spill: 'squelch', pop2: 'plop' };
 export class Audio {
   constructor(opt) { this.opt = opt; this.ready = false; this.song = 'menu'; this.files = new Map(); this.decoded = new Map(); this.voice = null; this.last = {}; this.linked = 0; }
 
@@ -84,6 +85,7 @@ export class Audio {
   }
   /** n: for tricks, how many are linked so far. Each one steps up the scale of the song. */
   fx(k, v = 1, pan = 0, n = 0) {
+    if (!AT[k] && !AT[k + 0] && OLD[k]) k = OLD[k];
     if (!this.ready || this.ctx.state !== 'running') return; let name = k, rate = 1; const J = SONGS[this.voice?.name || 'menu'], t = this.ctx.currentTime;
     if (k === 'land') { name = 'land' + (v > .95 ? 2 : v > .55 ? 1 : 0); v = clamp(v, .25, 1); } if (k === 'shove' && v < .5) { name = 'swing'; v = 1; } if (k === 'bank' && v > 1.05) name = 'bankbig'; if (k === 'cheer') v = clamp(v * .8, 0, 1);
     if (k === 'strip') { name = 'boostOn'; rate = 1.3; v = .8; }

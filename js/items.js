@@ -89,8 +89,8 @@ export class Items {
     this.shots.push({ id: ++this.id, kind: id, r, to, from, pos: from.clone(), aim: to.sim.pos.clone(), t: 0, T: granny ? clamp(d / 70, 2.8, 5) : clamp(d / 40, 1, 2.6), lock: granny ? 0 : .32, h: granny ? 9 + d * .03 : 1.6 + d * .045 }); if (to === this.me) this.meCd = 6;
   }
   lay(r, kind, back) {
-    const S = r.sim; let s = S.s - back; if (S.oob > 0 || M.pitAt(s) || S.mode === 'rail') return; M.toWorld(s, S.p, w); this.patches.push({ id: ++this.id, kind, r, s, p: S.p, x: w.x, y: M.ground(w.x, w.z, g).h, z: w.z, t: 0, met: kind === 'brown' ? r.trail : new Set() }); // one trail gets a rider only once
-    if (this.patches.length > 60) this.patches.shift();
+    const S = r.sim; let s = S.s - back; if (S.oob > 0 || M.pitAt(s) || S.mode === 'rail') return null; M.toWorld(s, S.p, w); const m = { id: ++this.id, kind, r, s, p: S.p, x: w.x, y: M.ground(w.x, w.z, g).h, z: w.z, t: 0, met: kind === 'brown' ? r.trail : new Set() }; // one trail gets a rider only once
+    this.patches.push(m); if (this.patches.length > (this.most || 60)) this.patches.shift(); return m;
   }
 
   player(r) { const I = r.sim.input; if (I.fire || I.shove) { I.fire = I.shove = false; this.use(r); } }

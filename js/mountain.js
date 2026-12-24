@@ -94,7 +94,7 @@ function lay(c) {
   if (c.bends) c.sections = addBends(c);
   let a = 0, o = 0; for (const s of c.sections) { s.from = a; a += s.len; s.to = a; if (!s.added && !s.bend) { s.old = o; o += s.len; } } c.length = a;
   const start = name => c.sections.find(s => s.name === name && !s.bend).from;
-  if (!c.plain) fillGaps(c, start);
+  if (!c.plain || c.gaps) fillGaps(c, start);
   for (const r of c.routes) { const f = r.in ? (a => s => a + s)(start(r.in)) : s => moved(c, s); r.at.forEach(q => { q[0] = f(q[0]); }); r.ob.forEach(q => { q[0] = f(q[0]); }); r.strips = r.strips.map(f); }
   c.laid = true; return start;
 }
@@ -104,12 +104,12 @@ const NEVER = s => s.pipe || s.tunnel || s.bridge || s.pier;
 function addBends(c) {
   const A = c.sections, all = []; let turn = 1;
   A.forEach((a, i) => {
-    all.push(a); const b = A[i + 1]; if (!i || !b || NEVER(a) && NEVER(b)) return;
+    all.push(a); const b = A[i + 1]; if (!i || !b || b.goal || NEVER(a) && NEVER(b)) return;
     if (c.routes.some(r => crosses(c, r, i))) return; // side routes stay in one piece
     let clear = 0; // how far past the end of this section somebody may still be in the air
     for (const f of a.feats) { if (f.t === 'kicker') clear = Math.max(clear, f.s + f.len + 34 + f.h * 9 - a.len); if (f.t === 'rail' || f.t === 'pit' || f.t === 'shelf') clear = Math.max(clear, f.s + f.len + 25 - a.len); }
     // A traverse is flatter than the fall line, so it falls away a little more
-    const base = { ...(NEVER(a) ? b : a), feats: [], bend: true, ridge: 0, W: clamp(Math.min(a.W, b.W) + 2, 14, 19), slope: clamp((a.slope + b.slope) / 2 + 2, 15, 22), ice: Math.min(a.ice || 0, b.ice || 0) };
+    const base = { ...(NEVER(a) ? b : a), feats: [], bend: true, ridge: 0, skull: 0, flush: 0, cone: 0, outfall: 0, W: clamp(Math.min(a.W, b.W) + 2, 14, 19), slope: clamp((a.slope + b.slope) / 2 + 2, 15, 22), ice: Math.min(a.ice || 0, b.ice || 0) };
     if (clear > 8) all.push({ ...base, feats: [], len: Math.ceil(clear), head: a.head });
     // One swing, a chicane or a snake, never the same twice in a row
     const n = [2, 1, 3, 2, 1][i % 5]; if (Math.abs(a.head) > 12) turn = -Math.sign(a.head); // always the longer way round
@@ -121,7 +121,7 @@ function addBends(c) {
 function crosses(c, r, i) {
   const S0 = c.sections, end = S0.slice(0, i + 1).reduce((x, s) => x + s.len, 0);
   let k = 0, o = 0; const starts = S0.map(s => { const x = [k, o]; k += s.len; if (!s.added) o += s.len; return x; });
-  const at = s => { if (c !== MAIN) return s; if (r.in) return starts[S0.findIndex(q => q.name === r.in)][0] + s; let j = 0; S0.forEach((q, n) => { if (!q.added && starts[n][1] <= s) j = n; }); return starts[j][0] + s - starts[j][1]; };
+  const at = s => { if (c !== MAIN && !r.in) return s; if (r.in) return starts[S0.findIndex(q => q.name === r.in)][0] + s; let j = 0; S0.forEach((q, n) => { if (!q.added && starts[n][1] <= s) j = n; }); return starts[j][0] + s - starts[j][1]; };
   return at(r.at[0][0]) < end + 10 && at(r.at.at(-1)[0]) > end - 10;
 }
 /** Nobody should ride for more than a few seconds without something to jump off or grind on. Wherever the drawn course leaves a hole,
@@ -134,7 +134,7 @@ function fillGaps(c, start) {
   }
   const into = s => A.find(q => s < q.to) || A.at(-1);
   const taken = (s0, s1, p) => A.some(q => q.feats.some(f => (f.t === 'car' || f.t === 'barrier' || f.t === 'isle') && q.from + f.s > s0 && q.from + f.s < s1 && Math.abs(f.p - p) < 4.5 + (f.r || 0) * .5)); // cars and islands stand in the way
-  const finish = c.finish ? start(c.finish) + 300 : c.length; busy.push([finish - 60, c.length]); busy.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const goal = A.find(q => q.goal), finish = goal ? goal.from + 60 : c.finish ? start(c.finish) + 300 : c.length; busy.push([finish - 60, c.length]); busy.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const add = []; let n = 0, a = 95;
   for (const [from, to] of busy) {
     while (from - a > 78) {
@@ -337,6 +337,14 @@ const addOb = (s, p, r, kind, scale, h = 6, onRoute = false) => {
   const k = Math.floor(s / 20); if (!obBucket.has(k)) obBucket.set(k, []); obBucket.get(k).push(o);
 };
 
+/** The sparks over a ramp hang on the flight of a perfect jump. slow: nobody gets them lower than this speed. usual: where they wait until a rider comes close. Speeds in m/s. */
+export const ARC = { n: 5, f: [.14, .3, .46, .62, .78], slow: 28, usual: 36, push: 2, g: 18 };
+/** The flight off a ramp: ridden at speed v, `rel` away from straight on, over the lip at p, jump let go right at the edge with this much pop. */
+export function arcOver(k, v, rel, p, pop = 9.3) {
+  const s = k.s + k.len, w = toWorld(s, p, {}), h = headAt(s) + rel, hx = Math.sin(h), hz = -Math.cos(h), y0 = hAs(w.x, w.z, k), m = (y0 - hAs(w.x - hx * .6, w.z - hz * .6, k)) / .6, c = 1 / Math.hypot(1, m), sn = m * c, V = Math.max(ARC.slow, v) + ARC.push;
+  const nx = -sn * .4, ny = c * .4 + .6, nl = pop / Math.hypot(nx, ny), vh = V * c + nx * nl, vy = V * sn + ny * nl, at = t => ({ x: w.x + hx * vh * t, y: y0 + vy * t - ARC.g * t * t / 2, z: w.z + hz * vh * t }); let t = .6; for (; t < 5; t += .1) { const q = at(t); if (q.y < hAs(q.x, q.z, null)) break; }
+  return Array.from({ length: ARC.n }, (_, j) => { const q = at(t * ARC.f[j]); q.y += .9; return q; });
+}
 /** Lay out a course: tables, features, routes, rails, obstacles and pickups. */
 function build() {
   N = LENGTH + 700;
@@ -433,15 +441,15 @@ function build() {
     }
     for (const r of ROUTES) for (const [s, d] of r.ob) { const z = zoneAt(s).id; addOb(s, routeP(r, s) + d, z === 'crown' ? .9 : .5, z === 'crown' ? 'rock' : 'tree', z === 'crown' ? .75 : .8, 6, true); }
     // Embers: along rails, over ramps, and trails that show the line
-    if (course.plain) return;
+    if (course.plain && !course.gaps) return;
     const add = (s, p, up) => { const w = toWorld(s, p, { x: 0, y: 0, z: 0 }); pickups.push({ s, p, x: w.x, y: terrain(s, p) + up, z: w.z }); };
     for (const r of rails) for (let i = 1; i <= 4; i++) { const q = railPoint(r, r.total * i / 5, {}); pickups.push({ s: lerp(r.s, r.end, i / 5), p: lerp(r.p0, r.p1, smooth(0, 1, i / 5)), x: q.x, y: q.y + 1.1, z: q.z }); }
-    for (const k of kickers) for (let i = 0; i < 3; i++) add(k.s + k.len + 7 + i * 8, k.p, k.h + 3.4 + (i === 1 ? .8 : 0));
+    for (const k of kickers) arcOver(k, ARC.usual, 0, k.p).forEach((q, j) => { toCourse(q.x, q.z, c2); pickups.push({ s: c2.s, p: c2.p, ...q, k, j }); }); // each rider gets them on their own flight, see RiderSim.aimArc
     for (const q of SECTIONS) if (q.pipe) for (let s = q.from + 40; s < q.to - 30; s += 28) add(s, (Math.round(s / 28) % 2 ? 1 : -1) * 13.6, 10.5);
-    for (let s = 120; s < LENGTH - 350; s += 62) { const W = widthAt(s), p0 = (rnd() * 2 - 1) * (W - 7); if (pipeAt(s) > .05 || nearFeature(s, p0, 2)) continue; for (let i = 0; i < 3; i++) add(s + i * 6, p0, 1); }
+    if (!course.plain) for (let s = 120; s < LENGTH - 350; s += 62) { const W = widthAt(s), p0 = (rnd() * 2 - 1) * (W - 7); if (pipeAt(s) > .05 || nearFeature(s, p0, 2)) continue; for (let i = 0; i < 3; i++) add(s + i * 6, p0, 1); }
     for (const r of ROUTES) for (let s = r.s0 + 34; s < r.s1 - 8; s += 13) add(s, routeP(r, s), 1);
     pickups.sort((a, b) => a.s - b.s);
-    pickups.forEach((p, i) => { p.i = i; });
+    pickups.forEach((p, i) => { p.i = i; if (p.k) (p.k.sparks ||= [])[p.j] = i; });
 }
 /** Switch to another course ({ id, zone, sections, routes, ... }), or back to the mountain. */
 export function use(c) {

@@ -7,11 +7,12 @@ export const ACTIONS = [
   ['left', 'Steer left', 'Also spins to the left in the air.'], ['right', 'Steer right', 'Also spins to the right in the air.'], ['up', 'Tuck, frontflip', 'Faster in a straight line, hardly turns.'], ['down', 'Brake, backflip', 'Slows you down before a corner.'],
   ['jump', 'Jump', 'Hold to load, let go at the lip.'], ['drift', 'Drift', 'Swings the board around for hard corners at any speed. In the air it steers your flight.'], ['boost', 'Boost', 'Burns the Fuse for speed.'], ['shove', 'Shove', 'Or your second ability.'], ['fire', 'Item or ability', 'Uses what you carry.'],
   ['g1', 'Grab 1', 'Indy in the air, a nose butter on snow, a nosepress on a rail.'], ['g2', 'Grab 2', 'Mute in the air, a tail butter on snow, a tailpress on a rail.'], ['g4', 'Grab 3', 'Method in the air, a boardslide on a rail.'], ['g8', 'Grab 4', 'Stalefish in the air, a bluntslide on a rail.'],
+  ['a1', 'First ability', 'Brown Run: spends a third of the Fuse.'], ['a2', 'Second ability', 'Brown Run: you pick it after the first race.'],
   ['spring', 'Springboard', 'Cinder Run only: up in the air, with no ramp.'], ['ball', 'Snowball', 'Cinder Run only: at the rider ahead of you.'], ['hook', 'Grapple', 'Cinder Run only: pulls you to the rider ahead.'],
   ['look', 'Look back', 'Who is behind you.'], ['reset', 'Back on the track', 'Costs a little time.'],
 ];
-export const DEFAULT_KEYS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], jump: ['Space'], drift: ['KeyH', 'KeyB'], boost: ['ShiftLeft', 'ShiftRight'], shove: ['KeyF', 'KeyE'], fire: ['KeyG', 'KeyT'], spring: ['Digit1'], ball: ['Digit2'], hook: ['Digit3'], g1: ['KeyJ', 'KeyZ', 'KeyY'], g2: ['KeyK', 'KeyX'], g4: ['KeyL', 'KeyC'], g8: ['KeyI', 'KeyV'], look: ['KeyQ', 'KeyN'], reset: ['KeyR'] }; // Y sits where Z does on a Hungarian or German keyboard
-export const DEFAULT_PAD = { jump: 0, drift: 2, boost: 7, shove: 1, fire: 3, spring: 6, ball: 4, hook: 5, look: 11, reset: 8 };
+export const DEFAULT_KEYS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], jump: ['Space'], drift: ['KeyH', 'KeyB'], boost: ['ShiftLeft', 'ShiftRight'], shove: ['KeyF', 'KeyE'], fire: ['KeyG', 'KeyT'], a1: ['KeyU'], a2: ['KeyO'], spring: ['Digit1'], ball: ['Digit2'], hook: ['Digit3'], g1: ['KeyJ', 'KeyZ', 'KeyY'], g2: ['KeyK', 'KeyX'], g4: ['KeyL', 'KeyC'], g8: ['KeyI', 'KeyV'], look: ['KeyQ', 'KeyN'], reset: ['KeyR'] }; // Y sits where Z does on a Hungarian or German keyboard
+export const DEFAULT_PAD = { jump: 0, drift: 2, boost: 7, shove: 1, fire: 3, a1: 4, a2: 5, spring: 6, ball: 4, hook: 5, look: 11, reset: 8 };
 let keys = { ...DEFAULT_KEYS }, pads = { ...DEFAULT_PAD }, tune = { dead: .16, curve: 1, flip: 1, rumble: 1 };
 /** Take over the player's choices from the save file. */
 export function setup(o) {
@@ -20,13 +21,15 @@ export function setup(o) {
 const RESERVED = new Set(['Escape', 'Enter', 'Tab', 'F5', 'F11', 'F12']); let catcher = null;
 /** Hand the next key or button press to `f` instead of the game. f(null) means cancelled. */
 export function capture(kind, f) { catcher = f ? { kind, f, idle: false } : null; }
+/** Two actions that never meet in the same mode may share a button. */
+const OWN = ['a1', 'a2'], CINDER = ['spring', 'ball', 'hook', 'fire'], clash = (a, b) => !(OWN.includes(a) && CINDER.includes(b) || OWN.includes(b) && CINDER.includes(a));
 /** Give a key to an action. Whoever had it gets the old key of this action in return. */
 export function bindKey(o, act, code) {
   const all = { ...DEFAULT_KEYS, ...o.keys }, was = all[act][0], out = {}; if (was === code) return;
-  for (const k in all) out[k] = k === act ? [code, ...all[k].slice(1).filter(c => c !== code)] : all[k].includes(code) ? all[k][0] === code ? [was, ...all[k].slice(1)] : all[k].filter(c => c !== code) : all[k];
+  for (const k in all) out[k] = !clash(k, act) ? all[k] : k === act ? [code, ...all[k].slice(1).filter(c => c !== code)] : all[k].includes(code) ? all[k][0] === code ? [was, ...all[k].slice(1)] : all[k].filter(c => c !== code) : all[k];
   o.keys = out; setup(o);
 }
-export function bindPad(o, act, i) { const all = { ...DEFAULT_PAD, ...o.pads }, was = all[act]; for (const k in all) if (all[k] === i) all[k] = was; all[act] = i; o.pads = all; setup(o); }
+export function bindPad(o, act, i) { const all = { ...DEFAULT_PAD, ...o.pads }, was = all[act]; for (const k in all) if (all[k] === i && clash(k, act)) all[k] = was; all[act] = i; o.pads = all; setup(o); }
 
 const touch = { x: 0, y: 0, b: {} };
 export const device = { kind: 'keys', keys: 'wasd' };
@@ -92,6 +95,7 @@ export function read(I) {
     const r = rightStick(g); if (r && !grabs) { grabs = r; nose = Math.abs(rs.y) > .3 ? (rs.y < 0 ? 1 : -1) : rs.x > 0 ? 1 : -1; grind = Math.abs(rs.x) > Math.abs(rs.y) ? (rs.x < 0 ? 3 : 4) : rs.y < 0 ? 1 : 2; }
   }
   steer += touch.x; pitch += touch.y; jump ||= !!t.jump; fire ||= !!t.fire; shove ||= !!t.shove; boost ||= !!t.boost; drift ||= !!t.drift;
+  { const g = pad(), p = a => !!g && (g.buttons[pads[a]]?.pressed || g.buttons[pads[a]]?.value > .3); I.a1 = k('a1') || p('a1') || !!t.fire; I.a2 = k('a2') || p('a2') || !!t.shove; }
   I.steer = clamp(steer, -1, 1); I.pitch = clamp(pitch, -1, 1); I.jump = jump; I.boost = boost; I.drift = drift; I.grabs = grabs; I.nose = nose; I.grind = grind;
   { const g = pad(), p = a => !!g && (g.buttons[pads[a]]?.pressed || g.buttons[pads[a]]?.value > .3); I.powers = (boost ? 1 : 0) | (k('spring') || p('spring') ? 2 : 0) | (k('ball') || p('ball') || t.shove ? 4 : 0) | (k('hook') || p('hook') ? 8 : 0) | (fire || on('Digit4') ? 16 : 0); }
   // Presses stay set until a physics step has seen them: fast screens draw more often than the physics runs
@@ -100,7 +104,7 @@ export function read(I) {
 /** Buttons still held when play resumes must not count as fresh presses. */
 export const settle = () => { shoveL = resetL = fireL = true; };
 /** Pressing the right stick in looks back, unless it is also being pushed: then it is a grab. */
-export const lookBack = () => { if (on(...keys.look)) return true; const g = pad(); return !!g?.buttons[pads.look]?.pressed && (pads.look !== 11 || Math.hypot(g.axes[2] || 0, g.axes[3] || 0) < .34); };
+export const lookBack = main => { if (on(...keys.look)) return true; const g = pad(); if (main && g?.buttons[pads.fire]?.pressed) return true; return !!g?.buttons[pads.look]?.pressed && (pads.look !== 11 || Math.hypot(g.axes[2] || 0, g.axes[3] || 0) < .34); };
 export function rumble(strong, weak, ms) { if (!tune.rumble) return; try { pad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong * tune.rumble, weakMagnitude: weak * tune.rumble }); } catch { /* optional */ } }
 export function setupTouch(el) {
   const stick = el.querySelector('#stick'), knob = stick.firstElementChild;

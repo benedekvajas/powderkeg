@@ -112,7 +112,12 @@ export class FX {
     this.streaks(dt, S, cam, playing);
     // Pickups near the rider only
     const s = S ? S.s : 0; let n = 0; this.py.setFromAxisAngle(t0.set(0, 1, 0), time * 2.4);
-    for (const p of M.pickups) { if (p.s < s - 20) continue; if (p.s > s + 320) break; if (S && playing && S.taken.has(p.i)) continue; this.mx.compose(t0.set(p.x, p.y + Math.sin(time * 3 + p.i) * .12, p.z), this.py, t1.set(1, 1, 1)); this.pm.setMatrixAt(n++, this.mx); } this.pm.count = n; this.pm.instanceMatrix.needsUpdate = true;
+    const A = S && playing ? S.mode === 'air' ? S.arc : S.mode === 'ground' ? S.aimArc(90) : null : null; // the sparks over a ramp slide to where a perfect jump would take this rider
+    for (const p of M.pickups) {
+      if (p.s < s - (p.k ? 90 : 20)) continue; if (p.s > s + 320) break; if (S && playing && S.taken.has(p.i)) continue; let big = 1;
+      if (p.k) { const o = A?.k === p.k ? A.at[p.j] : p, c = p.k.now ||= []; let q = c[p.j]; if (!q || !playing) q = c[p.j] = { x: p.x, y: p.y, z: p.z }; const f = 1 - Math.exp(-dt * (o === p ? 4 : S.mode === 'air' ? 16 : 9)); q.x += (o.x - q.x) * f; q.y += (o.y - q.y) * f; q.z += (o.z - q.z) * f; t0.set(q.x, q.y, q.z); big = o === p ? 1 : 1.35; } else t0.set(p.x, p.y, p.z);
+      t0.y += Math.sin(time * 3 + p.i) * .12; this.mx.compose(t0, this.py, t1.set(big, big, big)); this.pm.setMatrixAt(n++, this.mx);
+    } this.pm.count = n; this.pm.instanceMatrix.needsUpdate = true;
     const air = playing && S && S.mode === 'air' && !S.oob; this.ring.visible = air && S.airT > .3 && S.ttl > .12; this.blob.visible = air || (this.alwaysBlob && playing && S && !S.oob);
     if (this.ring.visible) { const g = M.ground(S.landX, S.landZ, gg); M.normalAt(S.landX, S.landZ, g.ramp, t1); this.ring.position.set(S.landX, g.h + .12, S.landZ); this.ring.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.ring.scale.setScalar(1 + S.ttl * .9); this.ring.material.opacity = clamp(1.25 - S.ttl * .4, .25, .85); this.ring.material.color.set(S.ttl < .5 ? '#ffe14d' : '#ff5a1f'); }
     this.blob.scale.setScalar(air ? 1 : .55); if (this.blob.visible) { const g = M.ground(S.pos.x, S.pos.z, gg); M.normalAt(S.pos.x, S.pos.z, g.ramp, t1); this.blob.position.set(S.pos.x, g.h + .08, S.pos.z); this.blob.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.blob.material.opacity = .38 * clamp(1.2 - (S.pos.y - g.h) / 22, .25, 1); }

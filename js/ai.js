@@ -80,12 +80,12 @@ export class Bot {
 
     // Load on the way up, pop at the lip
     const k = M.kickers.find(k => S.s > k.s - 10 && S.s < k.s + k.len && Math.abs(S.p - k.p) < k.w / 2);
-    if (k) I.jump = S.s < k.s + k.len - .6 - v * .012;
+    if (k) { if (this.lipK !== k) { this.lipK = k; this.early = (r() + r() + r()) / 3 * (1 - this.skill) * .7; } I.jump = S.s < k.s + k.len - .6 - v * (.012 + this.early); } // nobody lets go right at the lip every time
     else if (pipe) I.jump = Math.abs(S.p) > 6 && Math.abs(S.p) < 13.4 && Math.sign(S.p) === this.side && this.style > .35;
     else if (g && g.t === 'rail' && Math.abs(S.p - g.p0) < 2.6) { const ds = g.s - S.s; I.jump = ds < v * .85 && ds > v * .16; if (I.jump) I.steer *= .7; } // load, then pop onto the rail
     else I.jump = false;
     if (I.jump) { I.drift = this.drifts = false; I.pitch = 0; if (k) I.steer *= .6; }
-    if (S.rule === 'classic') I.boost = S.od > 0 || (Math.abs(err) < .3 && S.meter > (this.boostOn ? .06 : .45 - this.skill * .2));
+    if (S.rule === 'classic') I.boost = S.od > 0 || (!this.hoard && Math.abs(err) < .3 && S.meter > (this.boostOn ? .06 : .45 - this.skill * .2));
     else I.boost = S.rule === 'burst' && S.meter >= 1 && (this.ready += dt) > 1.2 - this.skill && Math.abs(err) < .35; // set it off once the way is clear
     if (S.meter < 1) this.ready = 0; this.boostOn = I.boost;
     this.age = (this.age || 0) + dt;

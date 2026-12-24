@@ -60,7 +60,7 @@ export function basis(up, f, out) {
   return out.setFromRotationMatrix(m1.makeBasis(x, up, z));
 }
 /** nose and grind are for people: which butter (1 nose, -1 tail) and which grind (1 to 4) the hands ask for. Computer riders leave them out and use the grab bits. */
-export const newInput = () => ({ steer: 0, pitch: 0, jump: false, boost: false, drift: false, grabs: 0, nose: undefined, grind: undefined, powers: 0, shove: false, fire: false, reset: false });
+export const newInput = () => ({ steer: 0, pitch: 0, jump: false, boost: false, drift: false, grabs: 0, nose: undefined, grind: undefined, powers: 0, shove: false, fire: false, a1: false, a2: false, reset: false });
 
 export class RiderSim {
   constructor(stats) {
@@ -76,7 +76,7 @@ export class RiderSim {
     this.score = 0; this.meter = 0; this.od = 0; this.charges = 0; this.det = 0; this.taken = new Set();
     this.short = false; this.shell = false; this.blast = false; this.ram = false; this.rocket = 0; this.wobble = 0; this.hitCd = 0; this.powerCd = 0; // used by the Short Fuse abilities
     this.gear = {}; this.mo = 0; this.straightT = 0; this.slick = 0; this.blind = 0; this.cat = false; this.quake = false; // gear and abilities of a Short Fuse run
-    this.plain = false; this.push = { t: 0, a: 0, cap: 1 }; this.held = 0; this.padHit = null; // item races: no tricks, no Fuse
+    this.plain = this.soft = false; this.push = { t: 0, a: 0, cap: 1 }; this.held = 0; this.padHit = null; // item races: no tricks, no Fuse
     this.bestTrick = { name: '', pts: 0 }; this.bestAir = 0; this.topSpeed = 0; this.crashes = 0; this.maxCombo = 0;
   }
   reset(s, p, speed = 0) {
@@ -273,7 +273,7 @@ export class RiderSim {
       this.charge = Math.min(1, this.charge + dt * 1.9);
       this.windS = damp(this.windS, this.oldS ? 0 : I.steer, 4, dt); this.windF = damp(this.windF, this.oldF ? 0 : I.pitch, 4, dt);
     } else if (this.charge > 0) {
-      const near = this.ramp ? (this.ramp.s + this.ramp.len - this.s) / Math.max(sp, 1) : 9, perfect = near < .11 && this.charge > .5;
+      const near = this.ramp ? (this.ramp.s + this.ramp.len - this.s) / Math.max(sp, 1) : 9, perfect = near < .11 && this.charge > .5; this.lipT = near + Math.max(0, .5 - this.charge) * .5;
       const pop = this.popFor(this.charge) * (perfect ? 1.14 : 1); if (perfect) this.nailed();
       // Pop is mostly up, so a kicker adds height rather than throwing riders backwards
       v2.copy(n).lerp(UP, this.ramp ? .6 : .25).normalize();
@@ -355,6 +355,8 @@ export class RiderSim {
     if (this.shell) { this.shell = false; this.hitCd = 1.5; this.emit('shellBreak'); return false; }
     this.hitCd = this.rule === 'powers' ? 7 : 4; return true;
   }
+  /** Brown Run: a shove pushes riders aside, it doesn't floor them. */
+  jostle(by) { const h = M.headAt(this.s), e = Math.sign(this.p - by.p) || 1; if (this.mode === 'rail') this.balV += e * 4; else { this.vel.x += Math.cos(h) * e * 7; this.vel.z += Math.sin(h) * e * 7; this.vel.x *= .9; this.vel.z *= .9; } this.wobble = Math.max(this.wobble, .5); this.immune = Math.max(this.immune, .8); this.emit('jostled'); }
   dropCombo() { this.combo = { items: [], base: 0, t: 0 }; this.press = 0; }
   splat() { if (this.gear.tough) { this.wobble = .35; this.emit('shrug'); return; } this.dropCombo(); this.wobble = 1; this.rocket = 0; if (this.mode === 'rail') this.railV *= .75; else { this.vel.x *= .72; this.vel.z *= .72; } this.emit('splat'); }
   /** Thrown into the air by a mine. `mess` is unwanted rotation for whoever didn't plant it. */
@@ -365,10 +367,17 @@ export class RiderSim {
   }
   popFor(c) { return TUNE.popBase + TUNE.popCharge * c * (.82 + this.stats.air * .036); }
   nailed() { this.vel.addScaledVector(this.f, 2); this.emit('perfect'); }
+  /** lead: whatever the game bends about a good jump, towards a rail or back to the middle, its sparks bend too.
+   *  hangArc: how well a jump was timed decides how close the sparks come to the flight. off: seconds from the lip. Right at the lip and at race speed they hang exactly on it; early, late or slow, the rider sinks away under them. */
+  lead(A) { const v = this.vel, x = v.x - A.v.x, y = v.y - A.v.y, z = v.z - A.v.z; if (x || y || z) A.at.forEach((o, j) => { const t = (A.end * M.ARC.f[j] - this.airT) * A.w; if (t > 0) { o.x += x * t; o.y += y * t; o.z += z * t; } }); }
+  hangArc(off) {
+    const A = this.arc, v = this.vel; if (!A) return; const w = clamp(1 - (off - .11) / .24) * clamp((v.length() - 19) / 8); A.w = w; if (!w) return; A.v = v.clone(); A.end = this.ttl + this.airT; const h = 1 / 40; let { x, y, z } = this.pos, vx = v.x, vy = v.y, vz = v.z, t = 0, j = 0;
+    while (j < M.ARC.n && t < 6) { t += h; const hs = Math.hypot(vx, vz), k = hs > TUNE.softCap ? 1 - this.over(hs) * .6 * h / hs : 1; vx *= k; vz *= k; vy -= TUNE.gAir * h; x += vx * h; y += vy * h; z += vz * h; if (t >= this.ttl * M.ARC.f[j]) { const o = A.at[j++]; o.x = lerp(o.x, x, w); o.y = lerp(o.y, y + .9, w); o.z = lerp(o.z, z, w); } }
+  }
   latePop(dt, I) {
     const h = this.hang; h.t += dt; if (I.jump && h.t < .2) return; this.hang = null;
     const perfect = !I.jump && h.ramp && h.t < .11 && h.c > .5, k = Math.min(1, h.c * 1.4); this.vel.y += this.popFor(h.c) * (I.jump ? .55 : perfect ? 1.14 : .92); if (perfect) this.nailed();
-    this.wSpin += h.s * (TUNE.spinTop * .6 + this.stats.spin * .3) * k; this.wFlip += h.f * (2 + this.stats.spin * .2) * k; this.pred(); this.emit('takeoff', { t: this.ttl, charge: h.c });
+    this.wSpin += h.s * (TUNE.spinTop * .6 + this.stats.spin * .3) * k; this.wFlip += h.f * (2 + this.stats.spin * .2) * k; this.pred(); this.hangArc(h.t); this.emit('takeoff', { t: this.ttl, charge: h.c });
   }
   over(v) { const o = v - TUNE.softCap * Math.max(1, this.power) * (this.gearTop || 1) * (this.rule === 'powers' ? TUNE.powerTop : 1) * (this.push.t > 0 ? this.push.cap : this.rocket > 0 ? TUNE.rocketCap : this.burning ? TUNE.burstCap : this.strip > 0 ? 1.2 : this.boosting ? 1.1 : 1); return o > 0 ? Math.min(30, TUNE.capDrag * o * o + o * .25) : 0; }
   /** Leaning into a turn over a bump is no spin yet. Whoever loads a jump and holds the stick means it. */
@@ -394,7 +403,7 @@ export class RiderSim {
   takeoff(ws, wf, charge) {
     if (this.press) this.endPress();
     if (!charge && !this.rail && !this.input.jump) this.hold(this.input, true);
-    this.mode = 'air'; this.driftT = 0; this.clearAir(); this.charge = 0; this.super = null;
+    this.mode = 'air'; this.driftT = 0; this.arc = this.aimArc(); this.clearAir(); this.charge = 0; this.super = null;
     const st = this.stats;
     this.wSpin = ws * (TUNE.spinTop * .75 + st.spin * .3) * Math.min(1, .3 + charge * 1.2); this.wFlip = wf * (2 + st.spin * .2) * Math.min(1, charge * 1.4);
     this.windS = this.windF = 0;
@@ -407,7 +416,7 @@ export class RiderSim {
       this.vel.addScaledVector(v2, -this.vel.dot(v2)); this.inPipe = sd;
       this.airRight.set(Math.cos(a), 0, Math.sin(a));
     }
-    this.pred(); this.emit('takeoff', { t: this.ttl, charge });
+    this.pred(); if (charge) this.hangArc(this.lipT); this.emit('takeoff', { t: this.ttl, charge });
   }
   /** Seconds until touchdown on the current arc. */
   pred() {
@@ -426,7 +435,7 @@ export class RiderSim {
     this.pos.addScaledVector(v, dt);
     const hs = Math.hypot(v.x, v.z);
     if (hs > TUNE.softCap) { const k = 1 - this.over(hs) * .6 * dt / hs; v.x *= k; v.z *= k; }
-    this.airTurn(dt, hs, I); this.airGuide(dt, hs); this.pipeGuide(dt, I);
+    this.airTurn(dt, hs, I); const A = this.arc?.w ? this.arc : null; if (A) A.v.copy(v); this.airGuide(dt, hs); this.pipeGuide(dt, I); if (A) this.lead(A);
     if (this.tick % 5 === 0) this.pred(); else this.ttl = Math.max(0, this.ttl - dt);
 
     this.signatureTrick(dt, I);
@@ -459,7 +468,7 @@ export class RiderSim {
     }
 
     M.ground(this.pos.x, this.pos.z, g1); this.s = g1.s; this.p = g1.p; this.overRail = false;
-    if (this.railCd <= 0) { this.railPull(dt); if (this.findRail()) return; }
+    if (this.railCd <= 0) { const A = this.arc?.w ? this.arc : null; if (A) A.v.copy(this.vel); this.railPull(dt); if (A) this.lead(A); if (this.findRail()) return; }
     if (this.pos.y <= g1.h) {
       if (g1.ramp && this.pos.y < g1.h - 1.6 && M.rampRise(g1.ramp, g1.s) > 1.8 && this.ramp !== g1.ramp) { this.ramp = null; this.rampSide(g1, this.pos.x, this.pos.z); return; }
       this.land(g1);
@@ -791,13 +800,19 @@ export class RiderSim {
   }
   respawn() { const { s, p } = this.spot(); this.reset(s, p, 17); this.oob = 0; this.emit('respawn');
   }
+  /** The ramp just ahead or underfoot, and where its sparks hang for this rider: on the flight of a perfect jump at the speed they have now. */
+  aimArc(reach = 22) {
+    const k = M.kickers.find(k => k.sparks && this.s < k.s + k.len + 3 && this.s > k.s - reach && Math.abs(this.p - k.p) < k.w / 2 + (this.s < k.s ? 2.5 : .5)); if (!k) return null;
+    const v = this.vel, rel = clamp(wrapPi(Math.atan2(v.x, -v.z) - M.headAt(this.s)), -.6, .6), W = Math.max(0, k.w / 2 - .7); return { k, at: M.arcOver(k, v.length(), rel, clamp(this.p + (k.s + k.len - this.s) * Math.tan(rel), k.p - W, k.p + W), this.popFor(1) * 1.14) };
+  }
   collect() {
-    const P = M.pickups; let lo = 0, hi = P.length; while (lo < hi) { const m = (lo + hi) >> 1; if (P[m].s < this.s - 4) lo = m + 1; else hi = m; }
-    for (let i = lo; i < P.length && P[i].s < this.s + 4; i++) {
-      const o = P[i]; if (this.taken.has(i)) continue;
-      const dx = o.x - this.pos.x, dy = o.y - this.pos.y - .9, dz = o.z - this.pos.z;
-      if (dx * dx + dy * dy * .5 + dz * dz < 4.4) { this.taken.add(i); this.fill(.035); if (this.combo.items.length) this.combo.t = Math.max(this.combo.t, 1.4); this.emit('pickup', { i }); }
-    }
+    const P = M.pickups, A = this.arc; let lo = 0, hi = P.length; while (lo < hi) { const m = (lo + hi) >> 1; if (P[m].s < this.s - 4) lo = m + 1; else hi = m; }
+    for (let i = lo; i < P.length && P[i].s < this.s + 4; i++) if (!P[i].k && this.reach(P[i], i)) this.fill(.035);
+    if (A && this.mode === 'air') A.at.forEach((o, j) => { if (!this.reach(o, A.k.sparks[j], 6.4, .38)) return; this.fill(.02); A.n = (A.n || 0) + 1; if (A.n === M.ARC.n) { this.fill(.06); this.emit('arc'); } });
+  }
+  reach(o, i, R = 4.4, up = .5) {
+    if (this.taken.has(i)) return false; const dx = o.x - this.pos.x, dy = o.y - this.pos.y - .9, dz = o.z - this.pos.z; if (dx * dx + dy * dy * up + dz * dz >= R) return false;
+    this.taken.add(i); if (this.combo.items.length) this.combo.t = Math.max(this.combo.t, 1.4); this.emit('pickup', { i, x: o.x, y: o.y, z: o.z, n: o.k || !this.arc ? 0 : this.arc.n || 0 }); return true;
   }
 }
 
@@ -810,8 +825,9 @@ export function interact(list) {
   }
   for (const a of list) if (a.input.shove && a.shoveCd <= 0 && (a.mode === 'ground' || a.mode === 'air')) {
     a.shoveCd = 1.1; a.shoveT = .35; let hit = null, best = 3.4 + (a.gear.reach || 0);
-    for (const b of list) if (b !== a && !(b.player && !a.player) && b.mode !== 'crash' && b.immune <= 0 && b.oob <= 0) { const d = a.pos.distanceTo(b.pos); if (d < best) { best = d; hit = b; } }
+    for (const b of list) if (b !== a && !(b.player && !a.player && !a.soft) && b.mode !== 'crash' && b.immune <= 0 && b.oob <= 0) { const d = a.pos.distanceTo(b.pos); if (d < best) { best = d; hit = b; } }
     a.emit('shove', { hit: !!hit });
+    if (hit && hit.soft) { hit.jostle(a); a.shoveCd = 2.4; a.addTrick('Shove', 200); continue; }
     if (hit && hit.short && !hit.struck()) continue;
     if (hit) { hit.crash('Knocked down'); hit.grudge = a.player ? null : a; a.emit('floored', { who: hit }); a.addTrick('Takedown', 500); a.fill(.12); }
   }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as M from './mountain.js';
 import { groove } from './grooves.js';
 import { clamp, lerp, smooth, noise, rng, TAU } from './util.js';
-import { TRACKS } from './tracks.js';
+import { TRACKS, RUNS } from './tracks.js';
 import { COURSES } from './courses.js';
 import { ART } from './trackArt.js';
 import { Batch, G, mat, col } from './shapes.js';
@@ -78,7 +78,7 @@ export function makeMaterials(lite) {
 }
 const SIGNS = ['ARCADE', 'NOODLES', 'VINYL', 'HOT WAX', 'LODGE 24H', 'BOWL-O-RAMA', 'GOULASH', 'MEGAWATT', 'KARAOKE', 'POWDERKEG', 'WAFFLES', 'SKI-FI'];
 const ROUTE_COLOR = '#ff2f9e', UNDER_COLOR = '#b4ff2a', PAD_COLOR = '#ff6a00'; // side routes are pink, underground ones lime, boost pads orange, and nothing else is
-const NAMED = [...M.MAIN.routes, ...TRACKS.flatMap(t => t.routes), ...COURSES.flatMap(t => t.routes)]; // every route that needs a name board
+const NAMED = [...M.MAIN.routes, ...TRACKS.flatMap(t => t.routes), ...RUNS.flatMap(t => t.routes), ...COURSES.flatMap(t => t.routes)]; // every route that needs a name board
 const signUV = i => [(i % 2) / 2, 1 - Math.floor(i / 2) * 170 / 4096, 1 - (Math.floor(i / 2) + 1) * 170 / 4096];
 function signAtlas() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 4096; const x = c.getContext('2d');
@@ -146,7 +146,7 @@ export class Scenery {
   constructor(scene, mats, detail = 1, lite = false) {
     this.row = lite ? 4 : ROW; this.cols = lite ? COLS.filter((p, i) => Math.abs(p) <= 15 && Math.abs(p) >= 10 || Math.abs(p) > 26 && Math.abs(p) < 40 || (i - (NC - 1) / 2) % 2 === 0 || Math.abs(p) > 300) : COLS;
     this.scene = scene; this.mats = mats; this.detail = detail; this.chunks = []; this.lights = [];
-    const art = this.art = ART[M.course.id]; this.geo = { tree: pine(false), pineN: pine(true), giant: giant(), rock: rock(...(art?.rock || [])), spire: spire(), person: person(), car: car(), barrier: barrier(), ...art?.geo() }; if (art) this.geo.pineN = this.geo.tree;
+    const art = this.art = ART[M.course.art || M.course.id]; this.geo = { tree: pine(false), pineN: pine(true), giant: giant(), rock: rock(...(art?.rock || [])), spire: spire(), person: person(), car: car(), barrier: barrier(), ...art?.geo() }; if (art) this.geo.pineN = this.geo.tree;
     this.n = Math.ceil((M.LENGTH + 260) / CHUNK); this.city = M.course.city ? new CityView(scene, mats, detail, lite) : null; this.planLights();
   }
   planLights() {

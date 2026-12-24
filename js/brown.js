@@ -53,11 +53,12 @@ export class Squeeze {
 }
 
 // ---- the match ----
+const mix = (a, rnd) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; };
 /** Seats are numbers from 0. Everything here is plain data, so it can travel between players as it is. */
 export class Match {
   constructor(n = 6, rnd = Math.random) {
-    this.rnd = rnd; const deal = [...KINDS].sort((a, b) => a < b ? -1 : 1); for (let i = deal.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0;[deal[i], deal[j]] = [deal[j], deal[i]]; }
-    this.d = { gauge: [0, 1, 2].map(() => gaugeOf(rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % 6], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+    this.rnd = rnd; const deal = mix([...KINDS].sort((a, b) => a < b ? -1 : 1), rnd);
+    this.d = { gauge: [0, 1, 2].map(() => gaugeOf(rnd)), grid: [0, 1, 2].map(() => mix([0, 1, 2, 3, 4, 5], rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % 6], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
   }
   get final() { return this.d.race === 2; }
   get over() { return this.d.places.length === 3; }
@@ -97,7 +98,7 @@ export class Brown extends Items {
   /** racers have kit: [{ id, lv }, or null]. me: the player on this machine. */
   constructor(racers, me, rnd = Math.random) {
     super(racers, me, rnd); this.spare = !!me; this.feed = []; this.most = 160;
-    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = 0; r.wait = 3 + rnd() * 2; r.swings = 0; r.gas = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
+    for (const r of racers) { const S = r.sim; S.plain = false; S.soft = S.free = S.steers = true; S.flicks = FLIPS; S.rule = 'classic'; S.meter = 0; r.kit ||= [null, null]; r.cd = r.rest = 0; r.human = r === me; r.wait = 3 + rnd() * 2; r.swings = 0; r.gas = 0; r.plan = null; r.tally = { used: 0, hits: 0, taken: 0, by: {} }; }
   }
   /** How much of the bar is there: the Fuse, or what is left of a lit one. */
   bar(S) { return S.od > 0 ? S.det > 0 ? 1 : S.od / TUNE.litTime : S.meter; }
@@ -121,24 +122,27 @@ export class Brown extends Items {
     if (id === 'loo') to.forEach((x, i) => { this.loos.push({ id: ++this.id, r, to: x, t: -i * .25, T: 1.5, x: 0, y: 0, z: 0 }); this.near(x); });
     return true;
   }
-  near(x) { if (x === this.me) this.meCd = 5; }
+  /** Computer riders leave a person alone for a while after somebody aimed at them. */
+  near(x) { x.rest = 5; if (x === this.me) this.meCd = 5; }
   player(r) { const I = r.sim.input, now = (I.a1 ? 1 : 0) | (I.a2 ? 2 : 0), hit = now & ~(r.held || 0); r.held = now; if (hit & 1) this.use(r, 0); if (hit & 2) this.use(r, 1); }
 
   /** A hit gets through unless the rider was hit a moment ago. */
   strike(x, by, how, told = false) {
     const S = x.sim; if (x.net && !told) return false; if (!told && (S.immune > 0 || S.hitCd > 0 || S.oob > 0 || S.mode === 'crash' || x.done)) return false;
-    S.hitCd = SAFE; if (!told) this.onStrike?.(x, by, how); x.tally.taken++; const kind = { brown: 'lax', cloud: 'stew', spill: 'loo' }[how] || how, mine = by && by !== x;
+    S.hitCd = SAFE; if (!told) this.onStrike?.(x, by, how); x.tally.taken++; const net = !!x.net, kind = { brown: 'lax', cloud: 'stew', spill: 'loo' }[how] || how, mine = by && by !== x;
     if (mine) { by.tally.hits++; if (!by.net && by.sim.mode !== 'crash' && by.sim.oob <= 0) by.sim.addTrick(KIT[kind].trick, 300); this.onHit?.(x, by); } this.log(by, kind, x);
-    S.push.t = 0; S.emit('hurt', { by: by?.def.name, me: by === this.me, how, kind }); if (x.net) return true;
-    const v = k => { if (S.mode === 'rail') S.railV *= k; else { S.vel.x *= k; S.vel.z *= k; } }, q = P[kind][0]; S.dropCombo();
+    S.push.t = 0; S.emit('hurt', { by: by?.def.name, me: by === this.me, how, kind }); // on another player's rider only what can be seen of it: what it does to them is up to their own machine
+    const v = k => { if (net) return; if (S.mode === 'rail') S.railV *= k; else { S.vel.x *= k; S.vel.z *= k; } }, q = P[kind][0]; if (!net) S.dropCombo();
     if (how === 'ball') { S.wobble = q.wob; S.smear = 1.6; S.stain = 'spit'; v(q.keep); }
     if (how === 'brown') { S.slick = q.slick; S.wobble = .4; v(q.keep); S.dirty = 4.5; S.smear = 2.2; S.stain = 'poo'; }
     if (how === 'spill') { S.slick = .7; v(.86); S.dirty = 4.5; }
-    if (how === 'cloud') { S.choke = 1.6; v(.88); S.meter = Math.max(0, S.meter - .06); }
+    if (how === 'cloud') { S.choke = 1.6; v(.88); if (!net) S.meter = Math.max(0, S.meter - .06); }
     if (how === 'loo') { S.loo = q.t; x.boxed = by; if (!S.player) S.blind = q.t * .7; v(q.keep); }
-    if (how === 'salami') { this.fling(S, 8); v(q.keep); }
+    if (how === 'salami') { if (!net) this.fling(S, 8); v(q.keep); }
     return true;
   }
+  /** Another player's machine tells what happened to their rider. */
+  hear(x, by, how) { const h = this.lines.find(h => h.to === x && h.r === by && !h.told); if (how === 'missed' || how === 'held') { if (h) h.told = how === 'held' ? 'hit' : 'miss'; return; } if (how === 'plunger') { if (h) h.told = 'hit'; if (by) this.stick(x, by, true); return; } this.strike(x, by, how, true); }
   /** Who did what to whom, newest last, for the list on the screen. */
   log(by, id, to) { this.feed.push({ by, id, to, t: this.time }); if (this.feed.length > 4) this.feed.shift(); }
 
@@ -149,7 +153,7 @@ export class Brown extends Items {
     const L = [0, 1].filter(i => this.state(r, i) === 'ready' && this.good(r, r.kit[i])); if (!L.length) return; if (this.use(r, L[this.rnd() * L.length | 0])) r.plan = null;
   }
   good(r, k) {
-    const S = r.sim, id = k.id, q = P[id][k.lv - 1], to = this.goals(r, k), others = this.racers.filter(x => x !== r && !x.done && x.sim.oob <= 0 && x.sim.hitCd <= 0), gap = x => x.sim.s - S.s; if (this.spare && to.includes(this.me) && this.meCd > 0) return false;
+    const S = r.sim, id = k.id, q = P[id][k.lv - 1], to = this.goals(r, k), others = this.racers.filter(x => x !== r && !x.done && x.sim.oob <= 0 && x.sim.hitCd <= 0), gap = x => x.sim.s - S.s; if (this.spare && to.some(x => x.human && x.rest > 0)) return false;
     if (id === 'ball' || id === 'loo') return to.some(x => x.sim.hitCd <= 0 && (x.sim.mode === 'ground' || this.rnd() < .3));
     if (id === 'plunger') return to[0] && gap(to[0]) > 14 && S.mode === 'ground'; if (id === 'salami') return others.some(x => x.sim.pos.distanceTo(S.pos) < q.R - 1.2);
     const back = others.some(x => gap(x) < -5 && gap(x) > -60); if (id === 'lax') return back && S.mode === 'ground'; return S.mode === 'ground' && Math.abs(S.input.steer) < .35;
@@ -158,7 +162,7 @@ export class Brown extends Items {
   step(dt) {
     this.time += dt; this.meCd -= dt;
     for (const r of this.racers) {
-      const S = r.sim; r.cd -= dt; for (const k of ['loo', 'smear', 'choke', 'dirty']) if (S[k] > 0) { S[k] = Math.max(0, S[k] - dt); if (k === 'loo' && !S.loo && !r.net) this.tip(r); } if (S.mode === 'crash' && S.dirty > 1.2) S.dirty = 1.2;
+      const S = r.sim; r.cd -= dt; r.rest -= dt; for (const k of ['loo', 'smear', 'choke', 'dirty']) if (S[k] > 0) { S[k] = Math.max(0, S[k] - dt); if (k === 'loo' && !S.loo) this.tip(r); } if (S.mode === 'crash' && S.dirty > 1.2) S.dirty = 1.2;
       if (S.oob > 0) r.off = true; else if (r.off) { r.off = false; this.clean(S); r.lax = r.gas = r.swing = r.swings = 0; } if (S.choke > 0 && S.mode === 'ground') S.vel.multiplyScalar(1 - .12 * dt);
       if (r.lax > 0) { r.lax -= dt; if ((r.drop -= dt) <= 0) { r.drop = .16; if (S.mode === 'ground') { const w = P.lax[r.laxLv - 1].wide; for (const o of w ? [-w, w] : [0]) this.leave(r, 'brown', 1.6, o, r.trail); S.emit('squirt'); } } }
       if (r.gas > 0) { r.gas -= dt; if ((r.drop -= dt) <= 0) { r.drop = .2; this.leave(r, 'cloud', 2, 0, r.stink, P.stew[r.gasLv - 1].R); } }
@@ -173,7 +177,10 @@ export class Brown extends Items {
   pull(dt) {
     for (const h of this.lines) {
       const A = h.r.sim, B = h.to.sim, q = h.q; h.t += dt; if (h.t < h.T) continue;
-      if (!h.on) { h.on = true; if (h.to.net ? h.miss : B.mode === 'air' && B.airT < 1.2) { B.emit('dodged'); h.dead = true; continue; } if (!h.to.net && this.stick(h.to, h.r)) h.drag = true; A.push = { t: q.t, a: q.a, cap: q.cap }; }
+      if (!h.on) {
+        const far = !!h.to.net; if (far && !h.told && h.t < h.T + 1) continue; // it hangs there until their machine says whether it stuck
+        h.on = true; h.T = Math.max(h.T, far ? h.t - dt : 0); if (far ? h.told !== 'hit' : B.mode === 'air' && B.airT < 1.2) { if (!far) this.onStrike?.(h.to, h.r, 'missed'); B.emit('dodged'); h.dead = true; continue; } if (!far) { if (this.stick(h.to, h.r)) h.drag = true; else this.onStrike?.(h.to, h.r, 'held'); } A.push = { t: q.t, a: q.a, cap: q.cap };
+      }
       if (h.drag && B.mode === 'ground') B.vel.multiplyScalar(1 - q.drag * dt); if (h.t > h.T + q.t || A.s > B.s - 2 || A.mode === 'crash' || h.to.done || B.oob > 0) { h.dead = true; A.push.t = Math.min(A.push.t, .5); A.emit('unstick', { to: h.drag ? h.to : null }); }
     }
     this.lines = this.lines.filter(h => !h.dead);

@@ -109,7 +109,7 @@ export class Bot {
         const eff = T * (.6 + this.skill * .4) * this.reach;
         const halves = flip ? 0 : Math.max(0, Math.floor((eff - .3) * rate / Math.PI));
         const flips = flip ? Math.max(0, Math.floor((eff - .25) * fr / TAU)) : 0;
-        this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0, kick: S.flicks && S.ttl > .95 && r() < this.style * .4 };
+        this.plan = { spin: halves * Math.PI, flips: flips * TAU, dir, grab: 1 << Math.floor(r() * 4), sup: S.od > 0 && S.ttl > 2.0, kick: S.flicks && S.ttl > .95 && r() < this.style * .4 ? 1 + (S.ttl > 1.7 && r() < this.skill * .7) + (S.ttl > 2.6 && r() < this.skill * .4) : 0, at: r() * 4 | 0 };
       }
       this.trail = S.free && S.arc?.w && r() < .35 + this.skill * .6 ? 1 + (r() - .5) * (1.3 - this.skill) : 0; // how well the kegs are followed, 1 is exactly
     }
@@ -119,12 +119,12 @@ export class Bot {
       if (Math.abs(S.spin) + Math.abs(S.wSpin) * .25 < P.spin) I.steer = P.dir * lead < -.25 ? I.steer : P.dir;
       if (Math.abs(S.flip) + Math.abs(S.wFlip) * .25 < P.flips) I.pitch = P.dir;
     }
-    if (P.kick) { if (S.flick || S.flicked.length) P.kick = false; else { I.drift = S.airT > .1 && S.tick % 2 > 0; return; } } if (S.flick) return;
+    if (P.kick) { if (S.flick) return; if (S.flicked.length >= P.kick || S.ttl < .85) P.kick = 0; else { I.drift = S.airT > .1 && S.tick % 2 > 0; if (I.drift) { const k = (P.at + S.flicked.length) % 4; I.steer = k === 1 ? 1 : k === 0 ? -1 : 0; I.pitch = k === 2 ? 1 : k === 3 ? -1 : 0; } return; } } if (S.flick) return;
     if (S.airT > .2 && S.ttl > .45) I.grabs = P.grab;
   }
   /** How hard to steer in the air to meet the next keg: 1 is all the way right. */
   after(S) {
-    const A = S.arc; if (!A?.w) return 0; const j = M.ARC.f.findIndex(f => A.end * f > S.airT + .03); if (j < 0) return 0; const o = A.at[Math.min(j + 1, M.ARC.n - 1)], t = Math.max(.12, A.end * M.ARC.f[Math.min(j + 1, M.ARC.n - 1)] - S.airT), v = S.vel, hs = Math.hypot(v.x, v.z) || 1;
+    const A = S.arc; if (!A?.w) return 0; const F = S.constructor.when(A), j = F.findIndex(f => A.end * f > S.airT + .06); if (j < 0) return 0; const o = A.at[j], t = Math.max(.12, A.end * F[j] - S.airT), v = S.vel, hs = Math.hypot(v.x, v.z) || 1;
     return ((o.x - S.pos.x - v.x * t) * -v.z + (o.z - S.pos.z - v.z * t) * v.x) / hs * 2 / (t * t) / TUNE.free.air;
   }
 }

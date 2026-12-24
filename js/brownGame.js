@@ -23,25 +23,26 @@ export class BrownRun {
   get save() { return C.save.brown ||= { level: 'normal', played: 0, won: 0, best: 0 }; }
   /** A match alone: five computer riders, each a little better or worse than the chosen level. */
   begin() {
-    const L = LEVELS[this.save.level] || LEVELS.normal, me = this.g.rider(), off = shuffle([-1, -.5, 0, .5, 1]);
+    this.g.net.leave(); const L = LEVELS[this.save.level] || LEVELS.normal, me = this.g.rider(), off = shuffle([-1, -.5, 0, .5, 1]);
     this.mine = 0; this.seats = [{ r: me.id }, ...shuffle(C.RIDERS.filter(d => d.id !== me.id)).map((d, i) => ({ r: d.id, b: 1, k: clamp(L.k + off[i] * .15, .05, .98), w: L.w + off[i] * .03, y: .35 + Math.random() * .55, t: .4 + Math.random() * .5, s: Math.random() * 1e6 | 0 }))];
     this.m = new Match(6); this.g.ui.deal();
   }
   /** What a rider is called. */
   name(i) { const s = this.seats[i]; return s.n || this.def(i).name; }
   def(i) { return C.RIDERS.find(d => d.id === this.seats[i].r); }
-  ride() { this.g.start(raceOf(this.m.d.race)); }
+  /** net: the race as the friends in it know it. */
+  ride(net) { const g = this.g; g.start({ ...raceOf(this.m.d.race), ...(net ? { net } : {}) }).then(() => { if (net && g.net.race !== net && g.net.crew.s) g.net.crew.show(false); }); }
 
   pick(id, slot) { return this.m.pick(this.mine, id, slot); }
   keep() { if (this.m.picker === this.mine) this.m.skip(); }
   /** Everybody on the start line, with their own abilities. Returns the rules for this race. */
   cast(ev, pl) {
-    const g = this.g, X = shuffle([-7.5, -4.5, -1.5, 1.5, 4.5, 7.5]);
+    const g = this.g, X = this.m.d.grid[ev.race].map(i => -7.5 + i * 3);
     this.R = this.seats.map((s, i) => {
       const d = this.def(i), n = this.name(i); let r = pl; if (i !== this.mine) r = g.add({ ...d, name: n, full: s.n || d.full }, EVEN, ev.from, 0, s.b ? { skill: s.k, style: s.y, seed: s.s + ev.race, aggro: .12 } : null); else if (s.n) pl.def = { ...pl.def, name: n, full: n };
-      r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.sim.reset(ev.from, X[i]); r.pp.copy(r.sim.pos); return r;
+      r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.start = ''; r.sim.reset(ev.from, X[i]); r.pp.copy(r.sim.pos); return r;
     });
-    this.sq = new Squeeze(this.m.d.gauge[ev.race]); this.sqN = 0; this.first = 0; this.left = 0; return this.rules = new Brown(g.racers, pl);
+    this.sq = new Squeeze(this.m.d.gauge[ev.race]); this.sqN = 0; this.first = this.left = this.all = 0; this.held = null; this.rules = new Brown(g.racers, pl); for (const r of this.R) r.human = !this.seats[r.seat].b; return this.rules;
   }
   /** The countdown: hold the jump button and let go in the green. */
   squeeze(dt, hold) {
@@ -63,15 +64,18 @@ export class BrownRun {
   /** Riders from first to last, right now. */
   order() { return [...this.R].sort((a, b) => (a.done || 1e6 - a.sim.s) - (b.done || 1e6 - b.sim.s)); }
   step(dt) {
-    const g = this.g, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
-    if (this.first && !this.left && !g.finished) { g.ui.call('Time is up', 'You keep the place you are in'); g.finish(false); }
+    const g = this.g, N = g.ev.net && g.net, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
+    if (this.first && !this.left && !this.held) { this.held = this.order(); if (!g.finished) { g.ui.call('Time is up', 'You keep the place you are in'); g.finish(false); } }
+    if (!N?.race) return; const P = this.R.filter(r => N.race.seats[r.seat].p && !N.gone[r.seat]); if (!this.all && P.length && P.every(r => r.done)) this.all = t; // nobody has to wait for computer riders
+    if (this.all && t - this.all > 3.8 || this.first && t - this.first > LIMIT + 3) N.crew.home((this.held || this.order()).map(r => r.seat));
   }
   /** The drawing of an ability for the name over a rider, once the browser has it ready. */
   badge(id) {
     const B = this.badges ||= {}; let p = B[id]; if (!p) { p = B[id] = new Image(); p.src = 'data:image/svg+xml,' + encodeURIComponent(ICON[id].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" ').replaceAll('currentColor', KIT[id].color)); } return p.complete && p.naturalWidth ? p : null;
   }
   /** The race is settled: hand out the points. */
-  raceOver() { this.m.finish(this.order().map(r => r.seat)); this.over = this.R.map(r => ({ tally: r.tally, t: r.done })); if (this.m.over) this.tallyUp(); this.g.ui.points(); }
+  raceOver() { this.m.finish((this.held || this.order()).map(r => r.seat)); this.settled(); this.g.ui.points(); }
+  settled() { const n = this.m.d.places.length; this.over = this.R && this.g.ev?.brown && this.g.ev.race === n - 1 ? this.R.map(r => ({ tally: r.tally, t: r.done })) : null; if (this.m.over) this.tallyUp(); }
   tallyUp() { const S = this.save, T = this.m.table(), p = 1 + T.findIndex(x => x.seat === this.mine); S.played++; if (p === 1) S.won++; S.best = S.best ? Math.min(S.best, p) : p; C.store(); }
 
   // ---- in the race, drawn and heard ----
@@ -83,7 +87,7 @@ export class BrownRun {
     const g = this.g, U = g.ui, me = g.me, ground = S.mode === 'ground', air = S.mode === 'air' && S.airT > .1 && S.ttl > .8, near = L => L.some(k => k.s > S.s && k.s < S.s + 60 && Math.abs((k.p ?? k.p0) - S.p) < 14), k0 = me.kit[0], can = i => this.rules.state(me, i) === 'ready', K = C.save.seen;
     const T = [['br-use', can(0), `You can pay for your ${k0 && KIT[k0.id].name}: press {a1}`], ['br-two', me.kit[1] && can(1) && K['br-use'], `Your second ability is on {a2}: ${me.kit[1] && KIT[me.kit[1].id].name}`], ['br-fuse', ground && near(M.kickers), 'Tricks fill the Fuse. Hold {jump}, let go at the lip, then spin with {lr} or grab with {grabs}'],
       ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-boost', ground && S.meter > .5 && !S.od, 'The Fuse also pays for speed: hold {boost}'],
-      ['rail', ground && K.grab && near(M.rails), 'Rail ahead. {jump} just before it and come down on top. Balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'The five powder kegs over a ramp show a perfect jump. Let go of {jump} right at the edge to reach them'], ['br-bend', air && !!S.arc?.bend && S.arc.w > .5 && K.pickup, 'The kegs curve off to the side: nudge {lr} in the air to follow them'], ['br-flip', FLIPS && air && S.ttl > 1.1 && K.grab && K.pickup, 'Tap {drift} in the air for a flip trick. The board has to be back under your feet before you land'], ['br-out', !!this.rules.threat, 'Read the red box: it says what is coming and how to get out of the way'], ['sig', S.od > 0, 'Fuse lit: boost is free. On a big jump, hold {boost} with {g1} for a signature trick']];
+      ['rail', ground && K.grab && near(M.rails), 'Rail ahead. {jump} just before it and come down on top. Balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'The five powder kegs over a ramp show a perfect jump. Let go of {jump} right at the edge to reach them'], ['br-bend', air && !!S.arc?.bend && S.arc.w > .5 && K.pickup, 'The kegs zigzag: steer after them in the air with {lr}, first one way, then the other'], ['br-flip', FLIPS && air && S.ttl > 1.1 && K.grab && K.pickup, 'Tap {drift} in the air for a flip trick. {lr} or {ud} picks which one. Its name fills in when the board is back, then you can land or do the next one'], ['br-out', !!this.rules.threat, 'Read the red box: it says what is coming and how to get out of the way'], ['sig', S.od > 0, 'Fuse lit: boost is free. On a big jump, hold {boost} with {g1} for a signature trick']];
     this.t0 = g.st.time; for (const [id, when, text] of T) if (when && U.tip(id, text)) return;
   }
   fx(r, e, me, near, pan) {

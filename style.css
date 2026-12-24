@@ -154,7 +154,7 @@ svg.ps { width: 1.75em !important; height: 1.75em !important; min-height: 0 !imp
 #bal > span { font-size: 42px; height: 80px; margin-top: 4px; } body:has(#intro.on) :is(#chat, #rival, #line, #stake) { opacity: 0; }
 
 /* Item races */
-.items #fuse, .items #combo, .items #score, .items #airtrick, .items #ckeep { display: none; }
+.items #fuse, .items #combo, .items #score, .items #airtrick, .items #turning, .items #ckeep { display: none; }
 #item { left: 34px; bottom: 30px; display: flex; align-items: center; gap: 16px; text-shadow: none; } #item > i { width: 96px; height: 96px; padding: 14px; box-sizing: border-box; background: var(--ink); border: 4px solid #6b759b; color: #6b759b; transform: skewX(-8deg); } #item svg { width: 100%; height: 100%; display: block; } #item div { display: grid; gap: 2px; } #item b { font: 400 27px/1.1 var(--disp); text-shadow: 0 2px 10px #0b0e1a; } #item div > span { font-size: 23px; font-weight: 700; text-shadow: 0 2px 8px #0b0e1a; }
 #item.have > i { color: var(--lemon); border-color: var(--lemon); } #item.new > i { animation: bank .35s; } #item.roll > i { color: #fff; border-color: #fff; }
 #smear, #inloo { inset: 0; opacity: 0; } #smear { background: radial-gradient(42vw 30vh at 30% 28%, #4a2810 55%, transparent 57%), radial-gradient(30vw 36vh at 74% 44%, #54300f 55%, transparent 58%), radial-gradient(26vw 22vh at 46% 74%, #43230c 55%, transparent 58%), radial-gradient(12vw 40vh at 18% 62%, #4a2810 50%, transparent 53%), radial-gradient(9vw 46vh at 84% 78%, #43230c 50%, transparent 53%), radial-gradient(7vw 9vh at 56% 14%, #54300f 55%, transparent 60%); }
@@ -276,3 +276,8 @@ svg.ps { width: 1.75em !important; height: 1.75em !important; min-height: 0 !imp
 #gauge.gone { opacity: 0; transition: opacity .5s .35s; }
 .squeezing :is(#slots, #fuse, #speed, #rival, #zone, #combo, #tip, #kit, #touch) { visibility: hidden; }
 .brrules.match { margin-top: 20px; } .brrules.match .brpts { margin-top: 12px; }
+
+.crewwait { font-size: 23px; color: var(--mute); margin: 0; } .crewwait b { color: var(--lemon); font-weight: 600; } .br .btn.go:disabled { opacity: .55; } .crewh { font-size: 21px; margin: 14px 0 6px; } .brief .crewh + .chips { margin-bottom: 18px; }
+.br.brwait { background: linear-gradient(90deg, #0b0e1aee 0, #0b0e1ab0 34%, #0b0e1a00 62%); align-content: start; gap: 26px; } #waitlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 620px; } #waitlist li { display: grid; grid-template-columns: 62px 1fr auto; gap: 14px; align-items: center; background: #0b0e1acc; padding: 9px 18px; font-size: 24px; } #waitlist li.me { background: var(--lemon); color: var(--ink); } #waitlist b { font: 400 25px var(--disp); }
+
+#turning { left: 50%; top: 24%; transform: translateX(-50%); font: 400 clamp(22px, 2.9vw, 42px)/1.1 var(--disp); white-space: nowrap; color: #0b0e1a77; -webkit-text-stroke: 1.5px #fff; text-shadow: none; } #turning:empty { display: none; } #airtrick.caught { animation: caught .26s; } @keyframes caught { from { transform: translateX(-50%) scale(1.4); color: #ff9ad6; } }

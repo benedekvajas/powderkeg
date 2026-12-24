@@ -34,3 +34,5 @@ export const fmtTime = t => {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
 };
 export const fmtNum = n => Math.round(n).toLocaleString('en-US');
+/** Names come from other people's machines and end up on the page, so only letters, digits and a few signs get through. */
+export const cleanName = s => String(s ?? '').replace(/[^\p{L}\p{N} .-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12);

@@ -7,6 +7,7 @@ import { LEVELS, raceOf } from './brownGame.js';
 import { RUNS } from './tracks.js';
 import { say, scheme, prompts, keysOf, padOf, keyName, padName, drawKey } from './input.js';
 import { clamp } from './util.js';
+import { Crew } from './crew.js';
 
 const $ = s => document.querySelector(s), ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'], esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const third = '<svg class="third" viewBox="0 0 34 14" aria-label="a third of the Fuse"><path d="M4 1H33L30 13H1Z" fill="#0b0e1a" stroke="currentColor" stroke-width="2"/><path d="M5 2.500H13L10.500 11.500H2.700Z" fill="#ff8a2e"/></svg>';
@@ -15,17 +16,47 @@ const title = (id, lv) => lv > 1 ? KIT[id].up : KIT[id].name, what = (id, lv) =>
 export const BrownUI = {
   // ---- the front page ----
   brown() {
-    const g = this.g, B = g.brown, S = B.save; B.m = null; g.preview(raceOf(0)); const me = g.rider(), n = C.medalCount();
+    const g = this.g, B = g.brown, S = B.save; B.m = null; g.net.leave(); g.preview(raceOf(0)); const me = g.rider(), n = C.medalCount();
     this.show('brown', `<section class="page br"><div class="head"><h2>The Brown Run</h2><button class="btn" data-a="brownHow">Controls and rules</button><button class="btn" data-a="title">Back</button></div><div class="brmain"><p class="brlead">Green, blue, red, black. This one is brown. Six riders, three short races, six abilities nobody asked for.</p>
       <ol class="brmaps">${RUNS.map((t, i) => `<li style="--c:${t.color}"><small>Race ${i + 1}</small><b>${t.name}</b><span>${t.blurb}</span></li>`).join('')}</ol>
       <div class="brset"><div><h3>Rider</h3><div class="chips">${C.RIDERS.filter(x => (x.need || 0) <= n || x === me).map(x => `<button data-a="brRider:${x.id}" id="br-${x.id}" class="${x === me ? 'on' : ''}" style="--c:${x.look.jacket}">${x.name}</button>`).join('')}</div><small>They look different and ride the same.</small></div><div><h3>Computer riders</h3><div class="chips">${Object.entries(LEVELS).map(([k, x]) => `<button data-a="brLevel:${k}" id="bl-${k}" class="${S.level === k ? 'on' : ''}">${x.name}</button>`).join('')}</div><small>${S.played ? `Matches won: ${S.won} of ${S.played}.` : 'They have the same abilities and rules as you.'}</small></div></div>
-      <div class="row"><button class="btn go" data-a="brGo" autofocus>Ride alone</button><button class="btn go alt" disabled>With friends: next update</button></div></div></section>`, () => this.title(), '.go');
+      <div class="row"><button class="btn go" data-a="brGo" autofocus>Ride alone</button>${globalThis.POWDERKEG_CREW ? '<button class="btn go alt" data-a="brFriends">With friends</button>' : '<button class="btn go alt" disabled>With friends: next update</button>'}</div></div></section>`, () => this.title(), '.go');
   },
   brRider(id) { C.save.rider = id; C.store(); this.brown(); $('#br-' + id)?.focus(); },
   brLevel(k) { this.g.brown.save.level = k; C.store(); this.brown(); $('#bl-' + k)?.focus(); },
   /** The first time, the controls come before the match. */
   brGo() { if (!C.save.seen.brown) { this.brAfter = true; return this.brownHow(); } this.g.brown.begin(); },
-  brStart() { C.save.seen.brown = 1; C.store(); this.brAfter = false; this.g.brown.begin(); },
+  brFriends() { if (!C.save.seen.brown) { this.brAfter = 'lobby'; return this.brownHow(); } this.lobby('brown'); },
+  brStart() { C.save.seen.brown = 1; C.store(); const to = this.brAfter; this.brAfter = false; if (to === 'lobby') this.lobby('brown'); else this.g.brown.begin(); },
+
+  // ---- with friends ----
+  /** The button that goes on. With friends everybody presses it, and the match goes on when all have, or after a while. */
+  goOn(label, act) { return this.g.net.crew.s ? `<button class="btn go" data-a="brReady" id="crewbtn" autofocus>${label}</button><p class="crewwait" id="crewwait"></p>` : `<button class="btn go" data-a="${act}" autofocus>${label}</button>`; },
+  brReady() { this.g.net.crew.say(); this.liveKey = ''; this.brLive(); this.g.audio.fx('pick'); },
+  crewSay(t) { this.crewT = t; this.crewTo = performance.now() + 9000; this.crewKey = this.liveKey = ''; },
+  crewWord() { return this.crewT && performance.now() < this.crewTo ? this.crewT : ''; },
+  /** Names in a sentence. */
+  names(L) { const n = L.map(i => esc(this.g.brown.name(i))); return n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`; },
+  /** Every frame in a match with friends: who is still missing and how long it can take. */
+  brLive() {
+    const K = this.g.net.crew, B = this.g.brown; if (!K.s) return; if (this.screen === 'brWait') return this.waitLive();
+    const e = $('#crewwait'); if (!e) return; const sec = Math.max(0, Math.ceil((K.until - performance.now()) / 1000)), W = K.waiting().filter(i => i !== B.mine), turn = K.s.at === 'draft' ? B.m.picker : -1, b = $('#crewbtn');
+    const t = turn >= 0 ? turn === B.mine ? K.ready ? 'Sent' : `${sec} s left to pick` : B.seats[turn].b ? '' : `${esc(B.name(turn))} has ${sec} s` : K.ready ? W.length ? `Waiting for ${this.names(W)}, ${sec} s at most` : 'Here we go' : `${sec} s left`, key = t + K.ready + this.crewWord(); if (key === this.liveKey && e.innerHTML) return; this.liveKey = key;
+    e.innerHTML = this.crewWord() ? `<b>${esc(this.crewWord())}</b> ${t}` : t; if (b && b.disabled !== K.ready) { b.disabled = K.ready; if (K.ready) b.textContent = 'Ready'; }
+  },
+  /** The friends' lobby, kept current without redrawing it under anyone's hands. */
+  brLobby() {
+    const N = this.g.net; if (!N.here || !N.room) return; const L = N.members(); if (!L.length) return; const h = L.find(m => !m.d.b) || L[0], on = L.some(m => m.d.b), lv = h.me ? N.crew.level : LEVELS[h.d.lv] ? h.d.lv : 'normal', other = N.members('items').filter(m => !m.me), key = JSON.stringify([N.trouble, this.crewWord(), L.map(m => [m.id, m.name, m.rider.id, !!m.d.b, Math.round(N.delay(m.id) / 20)]), lv, other.length]); if (key === this.crewKey) return; this.crewKey = key;
+    const looks = Crew.dress(L.slice(0, 6)); $('#crew').innerHTML = L.map((m, i) => { const r = C.RIDERS.find(r => r.id === looks[i]) || m.rider; return `<li style="--c:${r.look.jacket}" class="${m.me ? 'me' : ''}"><b>${esc(m.name)}</b><span>${m.me ? 'You, ' : ''}as ${r.name}${r !== m.rider ? `, because ${m.rider.name} is taken` : ''}${m === h && !on ? ', starts the match' : ''}</span><small>${m.d.b ? 'In a match' : !m.me && N.delay(m.id) ? `Delay ${N.delay(m.id)} ms` : ''}</small></li>`; }).join('');
+    const alone = L.length === 1; $('#crewnote').textContent = this.crewWord() || (alone && N.trouble === 'peer-connect-failed' ? 'Someone tried to join, but your networks do not allow a direct connection. Try a phone hotspot or another network.' : alone && N.trouble === 'relay-failed' ? 'The free servers that introduce players cannot be reached right now. You can still ride against computer riders.' : N.trouble === 'room-full' ? 'This room is full.' : on ? 'A match is on. Stay here: when the race they are in is over, you take over a computer rider and ride with them.' : alone && other.length ? `${other.map(m => m.name).join(', ')} is in the lobby of the Item race, not here.` : alone ? 'Nobody else is here yet. You can start already: friends who come later take over a computer rider after the race.' : h.me ? 'You were here first, so you start the match. Friends who come later can still get in after a race.' : `${h.name} was here first and starts the match.`);
+    for (const k in LEVELS) { const b = $('#cl-' + k); b.classList.toggle('on', k === lv); b.disabled = !h.me || on; } const go = $('#crewgo'), was = go.disabled; go.disabled = !h.me || on; go.textContent = on ? 'Waiting for their race' : h.me ? 'Start the match' : `Waiting for ${h.name}`; if (was && !go.disabled && document.activeElement !== $('#nick')) go.focus();
+  },
+  /** Over the line while others are still riding. */
+  brWait() { this.show('brWait', `<section class="page br brwait"><div class="head"><h2>You are down</h2><span class="brsub" id="waitsub"></span></div><ol id="waitlist"></ol></section>`, null); this.waitKey = ''; this.waitLive(); },
+  waitLive() {
+    const B = this.g.brown, O = B.held || B.order(), sec = Math.ceil(B.left), left = O.filter(r => !r.done && !B.seats[r.seat].b && r.seat !== B.mine).map(r => r.seat);
+    const h = O.map((r, i) => `<li class="${r.seat === B.mine ? 'me' : ''}"><b>${ORD[i + 1]}</b>${this.chip(r.seat)}<span>${r.done ? time(r.done) : B.held ? 'Out of time' : `${Math.max(0, Math.round((this.g.ev.to - r.sim.s) / 10) * 10)} m to go`}</span></li>`).join(''), s = B.held ? 'Time is up' : left.length ? `Waiting for ${this.names(left)}, ${sec} s at most` : 'Everybody is down'; const k = h + s; if (k === this.waitKey) return; this.waitKey = k; $('#waitlist').innerHTML = h; $('#waitsub').innerHTML = s;
+  },
 
   // ---- controls and rules ----
   brownHow(tab) {
@@ -33,7 +64,7 @@ export const BrownUI = {
     this.show('brownHow', `<section class="page br"><div class="head"><h2>Controls and rules</h2><div class="tabs"><button data-a="brownHow:pad" id="h-pad" class="${kb ? '' : 'on'}">Controller</button><button data-a="brownHow:keys" id="h-keys" class="${kb ? 'on' : ''}">Keyboard</button></div>${this.brAfter ? '' : '<button class="btn" data-a="brBack">Back</button>'}</div>
       <div class="brhow"><div class="brdraw">${kb ? board() : padDraw(pad)}<div class="brrules match"><h3>One match is three races.</h3><p>At the start line, hold ${K('{jump}')} to build pressure and let go in the green. The green moves and the needle runs differently every race, the same for everybody.</p><ul><li><b>Race 1</b><span>You get one ability at random. Everybody has a different one.</span></li><li><b>Race 2</b><span>You pick your second ability first. Whoever is last picks first.</span></li><li><b>Race 3</b><span>You upgrade one ability or swap one. This race counts double.</span></li></ul>
       <p class="brpts">${POINTS.map((p, i) => `<span>${ORD[i + 1]}<b>${p}</b></span>`).join('')}</p><p>Most points after three races wins. If two riders have the same points, the one who finished ahead in the last race wins.</p></div></div><div class="brrules">
-      <h3>Tricks fill the Fuse. The Fuse pays for everything else.</h3><ul><li><b>Trick</b><span>Jump, spin, flip, grab, ride rails. Every trick adds to the Fuse. The same one again adds less.</span></li>${FLIPS ? `<li><b>Flip trick</b><span>Tap ${K('{drift}')} in the air and the board turns under your feet. ${K('{lr}')} or ${K('{ud}')} while you tap picks which one. Land before it is back and you crash.</span></li>` : ''}<li><b>Kegs</b><span>The little powder kegs add to it too. Over a ramp they show a perfect jump: let go of ${K('{jump}')} right at the edge. Over most big ramps they curve off to one side, so steer after them in the air. They are yours alone.</span></li><li><b>Boost</b><span>${K('{boost}')} burns Fuse for speed, as long as you hold it.</span></li><li><b>Ability</b><span>${K('{a1}')} and ${K('{a2}')} each take one third ${third} of the Fuse, always.</span></li></ul></div></div>
+      <h3>Tricks fill the Fuse. The Fuse pays for everything else.</h3><ul><li><b>Trick</b><span>Jump, spin, flip, grab, ride rails. Every trick adds to the Fuse. The same one again adds less.</span></li>${FLIPS ? `<li><b>Flip trick</b><span>Tap ${K('{drift}')} in the air and the board turns under your feet. Where you steer while you tap picks which one: <em>nothing or left</em> Kickflip, <em>right</em> Heelflip, <em>up</em> Impossible, <em>down</em> Shove-it. Hold the button and it goes round again, double, triple. Different ones in one jump build a combo, and so does a grab after them. Land before the board is back and you crash.</span></li>` : ''}<li><b>Kegs</b><span>The little powder kegs add to it too. Over a ramp they show a perfect jump: let go of ${K('{jump}')} right at the edge. Over most big ramps they zigzag, the same way every time, so steer after them in the air. All five pay almost a third of the Fuse. They are yours alone.</span></li><li><b>Boost</b><span>${K('{boost}')} burns Fuse for speed, as long as you hold it.</span></li><li><b>Ability</b><span>${K('{a1}')} and ${K('{a2}')} each take one third ${third} of the Fuse, always.</span></li></ul></div></div>
       <ul class="brkit">${KINDS.map(id => `<li style="--c:${KIT[id].color}"><i>${ICON[id]}</i><div><b>${KIT[id].name}</b><p>${KIT[id].d}</p><small>To get away: ${KIT[id].out[0].toLowerCase() + KIT[id].out.slice(1)}.</small></div></li>`).join('')}</ul>
       <div class="row">${this.brAfter ? '<button class="btn go" data-a="brStart" autofocus>Got it, start</button>' : ''}<button class="btn" data-a="options:x">Change buttons</button></div></section>`, () => this.brBack(), tab === 'keys' || tab === 'pad' ? '#h-' + tab : '.go, .btn');
   },
@@ -45,37 +76,38 @@ export const BrownUI = {
   /** Everybody has been dealt one ability. */
   deal() {
     const B = this.g.brown, d = B.m.d, k = d.kit[B.mine][0], t = B.m.course;
-    this.show('deal', `<section class="page br"><div class="head"><h2>Your first ability</h2></div><div class="brdeal"><div class="mine" style="--c:${KIT[k.id].color}"><i>${ICON[k.id]}</i><div><b>${KIT[k.id].name}</b><p>${KIT[k.id].d}</p><p class="press">Press ${say('{a1}')} to use it. Each use takes one third ${third} of your Fuse, so do tricks.</p></div></div><div><h3>What the others got, and how to get away from it</h3><ul class="brothers">${d.kit.map((q, i) => i === B.mine ? '' : `<li style="--c:${KIT[q[0].id].color}">${this.chip(i)}<i>${ICON[q[0].id]}</i><b>${KIT[q[0].id].name}</b><span>${KIT[q[0].id].out}</span></li>`).join('')}</ul></div></div><div class="row"><button class="btn go" data-a="brRide" autofocus>Race 1: ${t.name}</button></div></section>`, null);
+    this.show('deal', `<section class="page br"><div class="head"><h2>Your first ability</h2></div><div class="brdeal"><div class="mine" style="--c:${KIT[k.id].color}"><i>${ICON[k.id]}</i><div><b>${KIT[k.id].name}</b><p>${KIT[k.id].d}</p><p class="press">Press ${say('{a1}')} to use it. Each use takes one third ${third} of your Fuse, so do tricks.</p></div></div><div><h3>What the others got, and how to get away from it</h3><ul class="brothers">${d.kit.map((q, i) => i === B.mine ? '' : `<li style="--c:${KIT[q[0].id].color}">${this.chip(i)}<i>${ICON[q[0].id]}</i><b>${KIT[q[0].id].name}</b><span>${KIT[q[0].id].out}</span></li>`).join('')}</ul></div></div><div class="row">${this.goOn(`Race 1: ${t.name}`, 'brRide')}</div></section>`, null); this.liveKey = '';
   },
   brRide() { this.g.brown.ride(); },
   /** After a race: who finished where, what it paid, and how the match stands. */
   points() {
-    const B = this.g.brown, m = B.m, d = m.d, T = m.table(), n = d.places.length, end = m.over, w = T[0].seat, my = 1 + T.findIndex(x => x.seat === B.mine), pl = 1 + d.last.indexOf(B.mine), t = B.over[B.mine].tally, tie = T.length > 1 && T[0].pts === T[1].pts;
+    const B = this.g.brown, m = B.m, d = m.d, T = m.table(), n = d.places.length, end = m.over, w = T[0].seat, my = 1 + T.findIndex(x => x.seat === B.mine), pl = 1 + d.last.indexOf(B.mine), t = B.over?.[B.mine].tally, crew = this.g.net.crew.s, tie = T.length > 1 && T[0].pts === T[1].pts;
     const rows = T.map((x, i) => { const p = 1 + d.last.indexOf(x.seat); return `<tr class="${x.seat === B.mine ? 'me' : ''}"><td>${i + 1}</td><td>${this.chip(x.seat)}</td><td>${this.carry(d.kit[x.seat])}</td>${[0, 1, 2].map(k => `<td class="${k === n - 1 ? 'new' : ''}">${d.places[k] ? ORD[1 + d.places[k].indexOf(x.seat)] : ''}</td>`).join('')}<td class="gain">+${d.gain[x.seat]}</td><td class="tot">${x.pts}</td></tr>`; }).join('');
     const after = d.gain.slice(); const lead = T[0].pts - T.find(x => x.seat === B.mine).pts, can = m.d.race === 2 ? 20 - 2 : 0;
     const word = end ? `${w === B.mine ? 'You win the match' : `${esc(B.name(w))} wins the match`}${tie ? `, tied on ${T[0].pts} points but ahead in the last race` : ` with ${T[0].pts} points`}.` : my === 1 ? 'You lead the match. The one in front is the one everybody aims at.' : `${esc(B.name(w))} leads you by ${lead} ${lead === 1 ? 'point' : 'points'}.${n === 2 ? ` The last race counts double: 20 points for first, ${lead <= 18 ? 'so you can still win' : 'so you can still climb'}.` : ''}`;
-    this.show('points', `<section class="page br"><div class="head"><h2>${end ? w === B.mine ? 'You win' : `${esc(B.name(w))} wins` : `You finished ${ORD[pl]}`}</h2>${end ? `<span class="brsub">You came ${ORD[my]} in the match</span>` : `<span class="brsub">Race ${n} of 3, ${RUNS[n - 1].name}</span>`}</div><div class="brscore"><table><thead><tr><th></th><th></th><th>Abilities</th><th>Race 1</th><th>Race 2</th><th>Race 3</th><th>${end ? 'Final' : 'This race'}</th><th>Points</th></tr></thead><tbody>${rows}</tbody></table><div><p class="brword">${word}</p><p>You used abilities ${count(t.used)}, hit others ${count(t.hits)} and got hit ${count(t.taken)}.</p></div></div><div class="row">${end ? '<button class="btn go" data-a="brAgain" autofocus>New match</button><button class="btn" data-a="brown">Done</button>' : `<button class="btn go" data-a="draft" autofocus>${n === 1 ? 'Pick a second ability' : 'Upgrade or swap an ability'}</button>`}</div></section>`, null);
+    this.show('points', `<section class="page br"><div class="head"><h2>${end ? w === B.mine ? 'You win' : `${esc(B.name(w))} wins` : `You finished ${ORD[pl]}`}</h2>${end ? `<span class="brsub">You came ${ORD[my]} in the match</span>` : `<span class="brsub">Race ${n} of 3, ${RUNS[n - 1].name}</span>`}</div><div class="brscore"><table><thead><tr><th></th><th></th><th>Abilities</th><th>Race 1</th><th>Race 2</th><th>Race 3</th><th>${end ? 'Final' : 'This race'}</th><th>Points</th></tr></thead><tbody>${rows}</tbody></table><div><p class="brword">${word}</p>${t ? `<p>You used abilities ${count(t.used)}, hit others ${count(t.hits)} and got hit ${count(t.taken)}.</p>` : ''}</div></div><div class="row">${end ? `${this.goOn(crew ? 'Play again' : 'New match', 'brAgain')}<button class="btn" data-a="brown">${crew ? 'Leave' : 'Done'}</button>` : this.goOn(n === 1 ? 'Pick a second ability' : 'Upgrade or swap an ability', 'draft')}</div></section>`, null); this.liveKey = '';
     this.g.audio.fx(end ? w === B.mine ? 'cheer' : 'low' : pl <= 3 ? 'cheer' : 'low');
   },
   brAgain() { this.g.brown.begin(); },
   /** Two of each ability on the table. Last place picks first. */
   draft(focus) {
-    const B = this.g.brown, m = B.m, d = m.d, turn = m.picker, mine = turn === B.mine, first = d.race === 1, t = m.course, my = d.kit[B.mine];
+    const B = this.g.brown, crew = this.g.net.crew, m = B.m, d = m.d, turn = m.picker, mine = turn === B.mine && !crew.ready, first = d.race === 1, t = m.course, my = d.kit[B.mine];
     const order = d.order.map((i, k) => `<li class="${k === d.turn ? 'now' : k < d.turn ? 'done' : ''}">${this.chip(i)}${this.carry(d.kit[i])}</li>`).join('');
-    const cards = KINDS.map(id => { const how = m.can(B.mine, id), left = d.left[id], ok = ['new', 'up', 'swap'].includes(how), lv = how === 'up' ? 2 : 1, dim = !left ? 'gone' : !ok ? 'no' : '';
-      const note = !left ? 'All gone' : how === 'have' ? 'You already have this one' : how === 'max' ? 'Already upgraded' : how === 'up' ? 'Upgrades the one you have' : how === 'swap' ? 'Replaces one of yours' : `Goes on ${say('{a2}')}`;
+    const done = d.order.indexOf(B.mine) < d.turn, cards = KINDS.map(id => { const how = done ? 'done' : m.can(B.mine, id), left = d.left[id], ok = ['new', 'up', 'swap'].includes(how), lv = how === 'up' ? 2 : 1, dim = !left ? 'gone' : !ok ? 'no' : '';
+      const note = !left ? 'All gone' : done ? '' : how === 'have' ? 'You already have this one' : how === 'max' ? 'Already upgraded' : how === 'up' ? 'Upgrades the one you have' : how === 'swap' ? 'Replaces one of yours' : `Goes on ${say('{a2}')}`;
       return `<button data-a="brPick:${id}" id="pk-${id}" class="${dim} ${how === 'up' && left ? 'up' : ''}" style="--c:${KIT[id].color}" ${mine && ok ? '' : 'disabled'}><i>${ICON[id]}</i><b>${title(id, lv)}</b><p>${what(id, lv)}</p><span class="goes">${note}</span><small>${left ? `${left} left` : ''}</small></button>`; }).join('');
-    const say2 = turn < 0 ? `Next: race ${d.race + 1}, ${t.name}` : mine ? 'Your turn' : `${esc(B.name(turn))} is picking`;
-    this.show('draft', `<section class="page br"><div class="head"><h2>${first ? 'Pick a second ability' : 'Upgrade or swap'}</h2><span class="brsub ${mine ? 'go' : ''}">${say2}</span></div><div class="brdraft"><div><h3>Last place picks first</h3><ol class="brorder">${order}</ol><p class="brnext" style="--c:${t.color}"><small>Next race${d.race === 2 ? ', counts double' : ''}</small><b>${t.name}</b>${t.blurb}</p></div><div class="brcards">${cards}</div></div><div class="row">${turn < 0 ? `<button class="btn go" data-a="brRide" autofocus>Race ${d.race + 1}: ${t.name}</button>` : ''}${mine && !first ? '<button class="btn" data-a="brKeep">Keep what I have</button>' : ''}<div class="brmine">You carry ${my.map((k, i) => k ? `<span>${say(i ? '{a2}' : '{a1}')} ${title(k.id, k.lv)}</span>` : '').join('')}</div></div></section>`, null, focus || (turn < 0 ? '.go' : undefined));
-    clearTimeout(this.brT); if (turn >= 0 && !mine && this.g.brown.seats[turn].b) this.brT = setTimeout(() => { if (this.screen !== 'draft') return; const c = m.choose(turn); if (!m.pick(turn, c.id, c.slot)) m.skip(); this.g.audio.fx('got', .5); this.draft(); }, 850);
+    const say2 = turn < 0 ? `Next: race ${d.race + 1}, ${t.name}` : turn === B.mine ? 'Your turn' : `${esc(B.name(turn))} is picking`;
+    this.show('draft', `<section class="page br"><div class="head"><h2>${first ? 'Pick a second ability' : 'Upgrade or swap'}</h2><span class="brsub ${mine ? 'go' : ''}">${say2}</span></div><div class="brdraft"><div><h3>Last place picks first</h3><ol class="brorder">${order}</ol><p class="brnext" style="--c:${t.color}"><small>Next race${d.race === 2 ? ', counts double' : ''}</small><b>${t.name}</b>${t.blurb}</p></div><div class="brcards">${cards}</div></div><div class="row">${turn < 0 ? this.goOn(`Race ${d.race + 1}: ${t.name}`, 'brRide') : crew.s ? '<p class="crewwait" id="crewwait"></p>' : ''}${mine && !first ? '<button class="btn" data-a="brKeep">Keep what I have</button>' : ''}<div class="brmine">You carry ${my.map((k, i) => k ? `<span>${say(i ? '{a2}' : '{a1}')} ${title(k.id, k.lv)}</span>` : '').join('')}</div></div></section>`, null, focus || (turn < 0 ? '.go' : undefined)); this.liveKey = '';
+    clearTimeout(this.brT); if (crew.s) { if (mine && this.turnWas !== crew.k) { this.turnWas = crew.k; this.g.audio.fx('got', .7); } return; } if (turn >= 0 && !mine && this.g.brown.seats[turn].b) this.brT = setTimeout(() => { if (this.screen !== 'draft') return; const c = m.choose(turn); if (!m.pick(turn, c.id, c.slot)) m.skip(); this.g.audio.fx('got', .5); this.draft(); }, 850);
   },
-  brKeep() { this.g.brown.keep(); this.draft(); },
+  brKeep() { const K = this.g.net.crew; if (K.s) K.say({ keep: 1 }); else this.g.brown.keep(); this.draft(); },
+  brTake(id, slot = 1) { const K = this.g.net.crew; if (K.s) K.say({ pick: id, slot }); else this.g.brown.pick(id, slot); this.g.audio.fx('pick'); this.draft(); },
   brPick(id) {
-    const B = this.g.brown, m = B.m, how = m.can(B.mine, id); if (how !== 'swap') { B.pick(id); this.g.audio.fx('pick'); return this.draft(); }
+    const B = this.g.brown, m = B.m, how = m.can(B.mine, id); if (how !== 'swap') return this.brTake(id);
     const k = m.d.kit[B.mine], b = i => `<button data-a="brSwap:${id}-${i}" ${i ? '' : 'autofocus'} style="--c:${KIT[k[i].id].color}"><span class="goes">Put it on ${say(i ? '{a2}' : '{a1}')}</span><small>You lose</small><i>${ICON[k[i].id]}</i><b>${title(k[i].id, k[i].lv)}</b><p>${what(k[i].id, k[i].lv)}</p></button>`;
     this.show('brSwapping', `<section class="page br"><div class="head"><h2>${KIT[id].name} replaces which one?</h2></div><div class="picks two">${b(0)}${b(1)}</div><div class="row"><button class="btn" data-a="draft">Back</button></div></section>`, () => this.draft());
   },
-  brSwap(a) { const [id, s] = a.split('-'); this.g.brown.pick(id, +s); this.g.audio.fx('pick'); this.draft(); },
+  brSwap(a) { const [id, s] = a.split('-'); this.brTake(id, +s); },
 
   // ---- in the race ----
   brownStart(ev) {
@@ -105,11 +137,11 @@ export const BrownUI = {
     const F = R.feed.filter(x => R.time - x.t < 5), fk = F.map(x => x.t).join(); if (fk !== this.feedKey) { this.feedKey = fk; $('#feed').innerHTML = F.map(x => `<li class="${x.by === me || x.to === me ? 'mine' : ''}">${this.chip(x.by.seat)}<i style="--c:${KIT[x.id].color}">${ICON[x.id]}</i>${this.chip(x.to.seat)}</li>`).join(''); }
     if ((this.tabT = (this.tabT || 0) + 1) % 12 === 0) {
       const d = B.m.d, T = d.race ? B.m.table(B.order().map(r => r.seat), true) : [], h = T.length ? `<b>${d.race === 2 ? 'Match, if it ended now' : 'Points, if it ended now'}</b><ol>${T.map(x => `<li class="${x.seat === B.mine ? 'me' : ''}">${this.chip(x.seat)}<span>${x.pts}</span></li>`).join('')}</ol>` : ''; if (h !== this.tabKey) { this.tabKey = h; $('#match').innerHTML = h; }
-      const c = B.left ? `Race ends in ${Math.ceil(B.left)}` : `Race ${d.race + 1} of 3`; if (this.brClock !== c) { this.brClock = c; $('#clock').textContent = c; $('#clock').classList.toggle('hurry', !!B.left); }
+      const N = this.g.net, c = this.g.hold ? `Waiting for ${N.race ? N.race.seats.map((s, i) => s.p && s.p !== N.myId && !N.members().find(m => m.id === s.p)?.d.ok ? B.name(i) : '').filter(Boolean).join(', ') || 'the start' : 'the start'}` : B.left ? `Race ends in ${Math.ceil(B.left)}` : `Race ${d.race + 1} of 3`; if (this.brClock !== c) { this.brClock = c; $('#clock').textContent = c; $('#clock').classList.toggle('hurry', !!B.left); }
     }
   },
 };
-const count = n => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
+const time = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`, count = n => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
 
 // ---- the two drawings ----
 /** Every key the mode uses, lit up on a keyboard. Follows the player's own bindings. */

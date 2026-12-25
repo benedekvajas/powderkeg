@@ -12,7 +12,7 @@ import { ICON } from './icons.js';
 /** Everybody rides with the same numbers, so only riding and picking decide. */
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
 /** How good the computer riders are (levels.mjs measures it). w: pace, k: skill, t: how much less they throw. The five of them spread out around it. */
-export const LEVELS = { easy: { name: 'Easy', w: .73, k: .14, t: .45 }, normal: { name: 'Normal', w: .89, k: .45 }, hard: { name: 'Hard', w: .97, k: .8 } };
+export const LEVELS = { easy: { name: 'Easy', w: .64, k: .14, t: .65 }, normal: { name: 'Normal', w: .845, k: .42 }, hard: { name: 'Hard', w: .93, k: .8 } };
 const LIMIT = 30; // seconds the others get once the first rider is over the line
 const KEG = 1.02, g0 = {}; // how high a rider stands on the start line
 const v = new THREE.Vector3(), WATER = { r: .35, g: .75, b: 1.15 };
@@ -103,9 +103,9 @@ export class BrownRun {
   tips(S) {
     if (this.g.ev.tutor) return;
     const g = this.g, U = g.ui, me = g.me, ground = S.mode === 'ground', air = S.mode === 'air' && S.airT > .1 && S.ttl > .8, near = L => L.some(k => k.s > S.s && k.s < S.s + 60 && Math.abs((k.p ?? k.p0) - S.p) < 14), k0 = me.kit[0], can = i => this.rules.state(me, i) === 'ready', K = C.save.seen;
-    const T = [['br-use', can(0), `You can pay for your ${k0 && KIT[k0.id].name}: press {a1}`], ['br-two', me.kit[1] && can(1) && K['br-use'], `Your second ability is on {a2}: ${me.kit[1] && KIT[me.kit[1].id].name}`], ['br-fuse', ground && near(M.kickers), 'Tricks fill the Fuse. Hold {jump}, let go at the lip, then spin with {lr} or grab with {grabs}'],
-      ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-free', ground && S.heavy > .7 && S.meter > .34 && !(S.jetCd > 0), 'Slowed down by a hit? {boost} gets you going again'], ['br-boost', ground && S.meter > .5 && !(S.jetCd > 0), 'The Fuse also pays for speed. Press {boost} once: one part, one hard push'],
-      ['rail', ground && K.grab && near(M.rails), 'Rail ahead. {jump} just before it and come down on top. Balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'The five powder kegs over a ramp show a perfect jump. Let go of {jump} right at the edge to reach them'], ['br-bend', air && !!S.arc?.bend && S.arc.w > .5 && K.pickup, 'The kegs zigzag: steer after them in the air with {lr}, first one way, then the other'], ['br-flip', FLIPS && air && S.ttl > 1.1 && K.grab && K.pickup, 'Tap {drift} in the air for a flip trick. {lr} or {ud} picks which one. Its name fills in when the board is back, then you can land or do the next one'], ['br-out', !!this.rules.threat, 'Read the red box: it says what is coming and how to get out of the way']];
+    const T = [['br-use', can(0), `You can pay for your ${k0 && KIT[k0.id].name}: press {a1}`], ['br-two', me.kit[1] && can(1) && K['br-use'], `Your second ability is on {a2}: ${me.kit[1] && KIT[me.kit[1].id].name}`], ['br-fuse', ground && near(M.kickers), 'Tricks fill the Fuse: let go of {jump} at the lip, then spin with {lr} or grab with {grabs}'],
+      ['steer', ground, '{lr} carves, {up} tucks for speed, {down} brakes'], ['grab', air, 'Hold {grabs} to grab, {lr} to spin. Let go before you land'], ['br-free', ground && S.heavy > .7 && S.meter > .999, 'Slowed down by a hit? {boost} gets you going again'], ['br-boost', ground && S.meter > .999, 'Fuse full: {boost} burns all of it in one boost'],
+      ['rail', ground && K.grab && near(M.rails), 'Rail ahead: {jump} onto it, then balance with {lr}'], ['pickup', S.meter < .9 && ground && this.t0 > 20 && near(M.kickers), 'Five kegs over a ramp show a perfect jump: let go of {jump} right at the edge'], ['br-bend', air && !!S.arc?.bend && S.arc.w > .5 && K.pickup, 'The kegs zigzag: steer after them in the air with {lr}'], ['br-flip', FLIPS && air && S.ttl > 1.1 && K.grab && K.pickup, 'Tap {drift} in the air for a flip trick, {lr} or {ud} picks which one'], ['br-out', !!this.rules.threat, 'The red box says what is coming and how to get out of the way']];
     this.t0 = g.st.time; for (const [id, when, text] of T) if (when && U.tip(id, text)) return;
   }
   fx(r, e, me, near, pan) {
@@ -117,8 +117,8 @@ export class BrownRun {
       if (me) { g.shake = Math.max(g.shake, .25); In.rumble(.5, .4, 160); const k = e.slot ? 'br-two' : 'br-use'; if (!K[k]) { K[k] = 1; C.store(); U.untip(k); } U.slotDo(e.slot, 'hit'); }
     }
     if (e.type === 'jet') {
-      const k = e.big ? 1 : .7; A.fx('rocket', mine ? k : near * .55, pan); fx.burst(up(.4), mine ? 34 + 40 * k : 22, 13, { r: 4, g: 1.7, b: .4 }, .38, .6); fx.puff(up(.1), mine ? 26 : 14, 8, .7, S.vel, 4);
-      if (mine) { g.kick = e.big ? 2 : 1.4; g.shake = Math.max(g.shake, e.big ? .55 : .32); In.rumble(.6 * k + .2, .8, e.big ? 420 : 230); U.slotDo(2, 'hit'); if (e.big) U.call('Big boost', '', 'var(--lemon)'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
+      A.fx('rocket', mine ? 1 : near * .6, pan); A.fx('kegblast', mine ? .75 : near * .35, pan); fx.burst(up(.4), mine ? 110 : 34, 17, { r: 4, g: 1.7, b: .4 }, .45, .8); fx.puff(up(.1), mine ? 60 : 20, 12, .9, S.vel, 5); fx.ringAt(S.pos);
+      if (mine) { g.kick = 2.6; g.shake = Math.max(g.shake, .85); g.flash = Math.max(g.flash, .3); In.rumble(1, .9, 600); U.slotDo(2, 'hit'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
     }
     if (e.type === 'peel') { sound('plop', near * .6); if (me) In.rumble(.2, .1, 50); } if (e.type === 'peelfly') view?.bit('peel', v.set(e.x, e.y + .4, e.z), S.vel, 1, 1.2, 2);
     if (e.type === 'slap') { if (e.n) { sound('smack'); if (near) { fx.burst(up(1), 26, 11, { r: 4, g: 3, b: 1 }, .3, .4); spray({ r: .97, g: 1, b: 1.05 }, 14, 9, 3, .2); } } if (me && !e.n) U.call('Nobody in reach', 'The salami only hits riders right beside you'); }
@@ -134,9 +134,10 @@ export class BrownRun {
     if (e.type === 'flush') sound('flush', mine ? 1 : near); if (e.type === 'freed') { sound('pop2'); spray(WATER, mine ? 60 : 36, 13, 4); view?.cabin(up(0), S.vel); view?.bit('roll', up(1), S.vel, 3, 1, 4); r.paperT = 6; if (mine) { g.shake = .5; In.rumble(.6, .5, 200); } }
     if (e.type === 'unstick') { sound('pop2'); if (e.to) e.to.stuckT = 4; } if (e.type === 'crumble') { fx.puff(v.set(e.x, e.y + 1, e.z), 40, 9, .9, S.vel, 7); fx.burst(v, 30, 10, { r: .5, g: 1.4, b: 3 }, .4, .7); sound('doorslam'); view?.bit('roll', v, S.vel, 2, 1, 4); }
     if (!me) return;
+    if (e.type === 'blasted') { sound('snowhit', mine ? .8 : near * .6); spray({ r: .97, g: 1, b: 1.05 }, mine ? 40 : 16, 12, 3); if (mine) { g.shake = Math.max(g.shake, .4); U.call('Blasted through', 'Nothing can hit you while you boost', 'var(--mint)'); } }
     if (e.type === 'jostled') { g.shake = .4; U.call('Shoved', '', '#ffb09f'); } if (e.type === 'threat') { A.fx('warn'); K['br-out'] = 1; } if (e.type === 'dodged') { U.call('Dodged', '', 'var(--mint)'); A.fx('clean', .6); }
     if (e.type === 'cooled') { U.slotDo(e.slot, 'back'); if (this.rules.state(r, e.slot) !== 'poor') A.fx('pick', .7); }
-    if (e.type === 'jetNo') { U.slotDo(2, 'no'); if (this.t0 > (this.jetNoT || 0) || this.t0 < (this.jetNoT || 0) - 3) { this.jetNoT = this.t0 + 1.5; A.fx('low', .7); if (e.why === 'poor') { U.deny(); U.call('Not enough Fuse', 'A boost takes one of its three parts. Do a trick'); } else U.small(`Boost is ready in ${Math.ceil(S.jetCd)} s`); } }
+    if (e.type === 'jetNo') { U.slotDo(2, 'no'); if (this.t0 > (this.jetNoT || 0) || this.t0 < (this.jetNoT || 0) - 3) { this.jetNoT = this.t0 + 1.5; A.fx('low', .7); if (e.why === 'poor') { U.deny(); U.call('Not enough Fuse', 'A boost takes a full one. Do tricks'); } } }
     if (e.type === 'dry') { A.fx('low'); U.slotDo(e.slot, 'no'); if (e.st === 'cool') U.small(`${e.lv > 1 ? KIT[e.id].up : KIT[e.id].name} is ready in ${Math.ceil(e.left)} s`); if (e.st === 'poor') { U.deny(); U.call('Not enough Fuse', `${KIT[e.id].name} takes ${parts(e.id, e.lv) > 1 ? 'two' : 'one'} of its three parts. Do a trick`); } if (e.st === 'alone') U.call('No one ahead of you', `${KIT[e.id].name} needs a rider in front`); if (e.st === 'empty') U.call('No second ability yet', 'You pick it after this race'); }
   }
 }

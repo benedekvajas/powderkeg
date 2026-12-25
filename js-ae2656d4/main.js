@@ -292,11 +292,12 @@ class Game {
     const S = r.sim, me = r === this.me && this.state === 'play', A = this.audio, near = me ? 1 : clamp(1 - S.pos.distanceTo(this.cam.position) / 40) * .4, pan = me ? 0 : clamp(w.copy(S.pos).applyMatrix4(this.cam.matrixWorldInverse).x / 9, -.8, .8);
     if (!me && this.state === 'play') { const d = S.s - this.me.sim.s; if (r.gapWas * d < 0 && Math.abs(d) < 5 && near && Math.abs(S.speed - this.me.sim.speed) > 1.5) A.fx('whoosh', near * 2, pan); r.gapWas = d; } // someone goes past
     for (const e of S.events) {
-      if (e.type === 'takeoff') { if (e.charge > 0 && near) A.fx('pop', near, pan); this.fx.puff(S.pos, me ? 14 : 5, 3, .35, S.vel); }
-      if (e.type === 'land') { const k = clamp(e.impact / 16); if (near && e.air > .3) A.fx('land', near * (.3 + k), pan); this.fx.puff(S.pos, Math.round((me ? 44 : 12) * k), 5 + k * 6, .6, S.vel, 4); if (me) { this.shake = Math.max(this.shake, k * .5); In.rumble(k * .8, k * .4, 160); if (e.clean && e.scored) { A.fx('clean'); this.fx.ringAt(S.pos); this.kick = .7; } if (e.sketchy) this.ui.call('Sketchy'); if (e.air > 2.6) { A.fx('cheer'); } } }
+      if (e.type === 'takeoff') { if (e.charge > 0 && near) A.fx('pop', near, pan); this.fx.puff(S.pos, me ? 14 : 5, 3, .35, S.vel);
+        if (S.free && e.charge > 0) { const c = clamp(e.charge); this.fx.puff(S.pos, Math.round((me ? 34 : 10) * c), 4 + 4 * c, .55, S.vel, 3 + 3 * c); if (near) A.shot('whoosh', near * (.22 + .5 * c), 1.35 - .4 * c, pan); if (me) { this.kick = Math.max(this.kick || 0, .3 + .6 * c); this.shake = Math.max(this.shake, .16 + .16 * c); In.rumble(.2 + .4 * c, .3 + .4 * c, 60 + 70 * c); } } }
+      if (e.type === 'land') { const k = clamp(e.impact / 16); if (near && e.air > .3) A.fx('land', near * (.3 + k), pan); this.fx.puff(S.pos, Math.round((me ? 44 : 12) * k), 5 + k * 6, .6, S.vel, 4); if (me) { this.shake = Math.max(this.shake, k * .5); if (S.free) { this.dip = Math.min(.55, k * .6); this.fx.puff(S.pos, Math.round(26 * k), 9, .8, S.vel, 2); } In.rumble(k * .8, k * .4, 160); if (e.clean && e.scored) { A.fx('clean'); this.fx.ringAt(S.pos); this.kick = .7; } if (e.sketchy) this.ui.call('Sketchy'); if (e.air > 2.6) { A.fx('cheer'); } } }
       if (e.type === 'crash') { this.fx.puff(S.pos, 40, 8, .9, S.vel, 6); if (near) A.fx('crash', near, pan); if (me) { this.shake = 1.1; In.rumble(1, 1, 350); this.ui.call(this.caught ? 'Buried' : 'Wiped out', this.caught ? '' : e.why + '. Mash jump to get up'); } }
       if (e.type === 'pickup') { this.fx.burst(v.set(e.x, e.y, e.z), me ? 16 : 5, 7, { r: 4, g: 1.6, b: .3 }, .22, .5); if (me) A.fx('pick', 1, 0, e.n); }
-      if (e.type === 'arc' && me) { A.fx('bank', .8); this.ui.landed('All five kegs', 0, e.bend ? '+30% Fuse' : '+16% Fuse'); In.rumble(.2, .6, 120); }
+      if (e.type === 'arc' && me) { A.fx('bank', .8); this.ui.landed('All five kegs', 0, `+${Math.round((e.fuse || .16) * 100)}% Fuse`); In.rumble(.2, .6, 120); }
       if (e.type === 'rail' && near) A.fx('rail', near, pan); if (e.type === 'grind' && near) A.fx('rail', near * .5, pan);
       if (e.type === 'slip') { this.fx.puff(S.pos, me ? 26 : 8, 5, .6, S.vel, 4); if (near) A.fx('shove', near * .8, pan); if (me) { this.shake = .6; In.rumble(.7, .5, 200); this.ui.call(e.rail ? 'Slipped off' : 'Lost your balance', 'Combo lost'); } }
       if (this.powers) this.powerFx(r, e, me, near, pan); if (this.arsenal) this.armFx(r, e, me, near, pan); if (this.ev?.brown) this.brown.fx(r, e, me, near, pan); else if (this.items) this.itemFx(r, e, me, near, pan);
@@ -311,9 +312,9 @@ class Game {
       if (e.type === 'routeEnd' && e.ok && !this.items) { const first = !C.save.routes[e.r.id], t = this.st.time - this.routeT; C.save.routes[e.r.id] = Math.min(C.save.routes[e.r.id] || 99, +t.toFixed(2)); if (first && !this.demo) { C.save.cash += 250; this.ui.call('Side route found', `${Object.keys(C.save.routes).length} of ${M.ROUTES.length}, +250 credits`, '#ff7cc4'); A.fx('bankbig'); } C.store(); A.fx('cheer'); }
       if (e.type === 'strip') { A.fx(e.pad ? 'pad' : 'strip'); this.kick = 1; this.shake = Math.max(this.shake, .18); In.rumble(.3, .5, 110); this.fx.burst(v.copy(S.pos).setY(S.pos.y + .2), 18, 8, { r: 4, g: .5, b: 2.2 }, .28, .45); }
       if (e.type === 'perfect') { A.fx('perfect'); this.ui.landed('Perfect pop'); this.fx.ringAt(S.pos); this.kick = 1; In.rumble(.2, .7, 90); } if (this.ev.type === 'school') this.learn(S, e);
-      if (e.type === 'trick') { A.fx('trick', 1, 0, S.combo.items.length); if (!this.ev.brown || !TRICKS.has(e.name)) this.ui.landed(e.name, e.pts, this.ev.brown && !S.od ? `+${Math.max(1, Math.round(e.pts * Math.sqrt(e.mult) / 54))}% Fuse` : ''); if (e.pts >= 3000) A.fx('cheer'); } if (e.type === 'bank') { A.fx('bank', .6 + clamp(e.total / 20000)); if (!this.ev.brown) this.ui.bank(e); C.save.cash += 0; }
+      if (e.type === 'trick') { A.fx('trick', 1, 0, S.combo.items.length); if (!this.ev.brown || !TRICKS.has(e.name)) this.ui.landed(e.name, e.pts, this.ev.brown ? `+${Math.max(1, Math.round(e.fuse * 100))}% Fuse` : ''); if (e.pts >= 3000) A.fx('cheer'); } if (e.type === 'bank') { A.fx('bank', .6 + clamp(e.total / 20000)); if (!this.ev.brown) this.ui.bank(e); C.save.cash += 0; }
       if (e.type === 'overdrive') { A.fx('lit'); this.flash = .35; if (S.rule === 'burst') { this.kick = 1; A.fx('rocket'); this.ui.call('Burning', 'Tricks make it last longer', 'var(--lemon)'); } else this.ui.call('Fuse lit', this.ev.brown ? 'Boost is free until it burns out. Abilities still cost the same' : this.powers ? 'Your next ability is free, and stronger' : 'Boosting burns it faster. In the air, boost + grab does a signature trick', 'var(--lemon)'); In.rumble(.4, .8, 300); }
-      if (e.type === 'fuseReady') { A.fx('lit', .6); In.rumble(.2, .6, 200); if (S.rule === 'press' && this.fullFor === this.ev) this.ui.small('Fuse full'); else this.ui.call('Fuse full', S.rule === 'burst' ? In.say('{boost} sets it off') : S.rule === 'press' ? 'Your next boost is a big one' : 'The next ability is the big one', 'var(--lemon)', 1); this.fullFor = this.ev; }
+      if (e.type === 'fuseReady') { A.fx('lit', .6); In.rumble(.2, .6, 200); if (S.rule === 'press' && this.fullFor === this.ev) this.ui.small('Fuse full: boost ready'); else this.ui.call('Fuse full', S.rule === 'burst' ? In.say('{boost} sets it off') : S.rule === 'press' ? In.say('{boost} burns all of it in one boost') : 'The next ability is the big one', 'var(--lemon)', 1); this.fullFor = this.ev; }
       if (e.type === 'closeCall') { A.fx('whoosh'); In.rumble(0, .5, 80); }
       if (e.type === 'shockwave') { this.flash = .8; this.shake = 1.4; this.kick = 1; In.rumble(1, 1, 500); this.ui.call('Shockwave', '+5,000', 'var(--mint)'); }
       if (e.type === 'noroom') this.ui.call('Too low', 'Signature tricks need a second in the air');
@@ -436,6 +437,8 @@ class Game {
     this.vy = snap ? S.vel.y : damp(this.vy, S.vel.y, 7, dt); this.sy = snap || air || Math.abs(this.sy - pos.y) > 1.2 ? pos.y : damp(this.sy + this.vy * dt, pos.y, 6, dt); pos = this.cp ||= new THREE.Vector3(); pos.copy(S.pos); pos.y = this.sy;
     // The camera stands on the slope of the mountain, so steep parts show as much of the track as flat ones
     const hd = M.headAt(S.s), hx = Math.sin(hd), hz = -Math.cos(hd), fall = (M.baseY(S.s) - M.baseY(S.s + 14)) / 14; this.fall = snap ? fall : damp(this.fall ?? fall, fall, 3, dt);
+    if (S.free) { // the rider leaves the camera behind for a moment: up in the picture on the way up, down in it on the way down, and a dip when they land
+      const rise = air ? clamp((S.vel.y + Math.hypot(S.vel.x, S.vel.z) * this.fall) * .11, -.7, 1.35) : 0; this.rise = snap ? 0 : damp(this.rise || 0, rise, air ? 7 : 10, dt); this.dip = snap ? 0 : damp(this.dip || 0, 0, 8, dt); pos.y -= this.rise + this.dip * sh; }
     const t = v.copy(pos).addScaledVector(w, -d); up += d * (w.x * hx + w.z * hz) * this.fall * .8; const g = M.ground(t.x, t.z, gg).h; t.y = Math.max(pos.y + up, lerp(Math.min(g + 1.7, pos.y + 7), g + 1.7, this.airC));
     if (snap) { this.camP.copy(t); this.look.copy(pos); this.relY = t.y - pos.y; } this.relY = damp(this.relY, t.y - pos.y, 7, dt);
     // Rise over what is coming before it arrives, so a snow wall never throws the camera up
@@ -447,9 +450,9 @@ class Game {
     }
     const see = (9 - this.airC * 3) * (this.state === 'play' && !this.finished && In.lookBack(this.ev.brown) ? -1 : 1); w.copy(pos).addScaledVector(this.dir, see); w.y = pos.y + .9 - see * (this.dir.x * hx + this.dir.z * hz) * this.fall * .85 + (S.mode === 'ground' ? 0 : clamp(S.vel.y * .05, -1.6, .3)); if (this.finished) w.lerp(v.copy(pos).setY(pos.y + 1), .8);
     if (snap) this.lookR = w.clone().sub(pos); this.lookR.lerp(v.copy(w).sub(pos), 1 - Math.exp(-9 * dt)); this.look.copy(pos).add(this.lookR);
-    this.shake = Math.max(0, this.shake - dt * 2.2); const k = sh * (this.shake ** 2 * .35 + this.bst * .025 + (S.mode === 'ground' ? clamp(sp / 60) ** 2 * .008 + (S.slide || 0) * clamp(sp / 25) * .012 : 0) + (this.slide ? clamp(1 - this.st.gap / 60) * .12 : 0)), T = this.time;
+    this.shake = Math.max(0, this.shake - dt * 2.2); const k = sh * (this.shake ** 2 * .35 + this.bst * (S.jet > 0 ? .05 : .025) + (S.mode === 'ground' ? clamp(sp / 60) ** 2 * .008 + (S.slide || 0) * clamp(sp / 25) * .012 : 0) + (this.slide ? clamp(1 - this.st.gap / 60) * .12 : 0)), T = this.time;
     c.position.copy(this.camP).add(v.set(Math.sin(T * 47) * k, Math.sin(T * 39 + 2) * k, Math.sin(T * 43 + 4) * k)); c.lookAt(this.look); this.camRoll = damp(this.camRoll || 0, S.mode === 'ground' ? -S.lean * .075 * clamp(sp / 20) : 0, 5, dt); c.rotateZ(this.camRoll);
-    const wide = C.save.opt.lens, f = 70 + (clamp(sp / 52) * 16 + this.bst * 7 + this.kick * 4) * wide + this.airC * 2; c.fov = snap ? f : damp(c.fov, f, 5, dt); c.updateProjectionMatrix();
+    const wide = C.save.opt.lens, f = 70 + (clamp(sp / 52) * 16 + this.bst * (S.jet > 0 ? 11 : 7) + this.kick * 4) * wide + this.airC * 2; c.fov = snap ? f : damp(c.fov, f, 5, dt); c.updateProjectionMatrix();
     if (this.final) { this.final.uniforms.blur.value = (clamp((sp - 26) / 40) * .028 + this.bst * .05) * C.save.opt.blur; }
   }
   showcase(dt) {
@@ -481,7 +484,7 @@ class Game {
     if (this.showing) f = this.showcase(dt);
     else {
       if (!this.paused) {
-        if (this.state === 'play' && !this.finished && !this.demo) { In.read(this.me.sim.input); if (this.menu) Object.assign(this.me.sim.input, newInput()); this.ev.tutor?.mute(this.me.sim.input); }
+        if (this.state === 'play' && !this.finished && !this.demo) { In.read(this.me.sim.input); { const S = this.me.sim, I = S.input; if (S.free && S.mode === 'ground') I.steer = Math.sign(I.steer) * Math.abs(I.steer) ** 1.3; } /* a slightly pushed stick only corrects the line */ if (this.menu) Object.assign(this.me.sim.input, newInput()); this.ev.tutor?.mute(this.me.sim.input); }
         this.acc += dt; while (this.acc >= STEP) { this.fixed(STEP); this.acc -= STEP; const I = this.me?.sim.input; if (I && this.state === 'play') I.shove = I.fire = I.reset = false; }
         const lead = this.state === 'play' ? this.me : this.racers[0]; if (!lead) return; const a = this.acc / STEP;
         this.racers.forEach((r, i) => { // draw between physics steps so high refresh rates stay smooth

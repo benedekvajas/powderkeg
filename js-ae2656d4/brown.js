@@ -28,11 +28,11 @@ export const parts = (id, lv = 1) => (lv > 1 ? 1 : KIT[id].parts) || 1; // an up
 export const price = (id, lv) => parts(id, lv) * COST;
 /** The numbers behind it, for the plain and the upgraded version. Tuned with arena.mjs. */
 export const P = {
-  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.3 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 3.4 }],
-  banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 3 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 3, eat: 2 }],
-  plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }, { reach: 200, t: 3.4, a: 17, cap: 1.55, top: 17, sling: 1.5, slow: 1.6 }],
-  loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.6 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 2.4 }],
-  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 2.1 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 4.6 }],
+  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.7 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 3.8 }],
+  banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4, eat: 1.8 }],
+  plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.44, top: 17, sling: 1.4, slow: 1.6 }, { reach: 200, t: 3.4, a: 17, cap: 1.44, top: 17, sling: 1.4, slow: 1.6 }],
+  loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.4 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 2.1 }],
+  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.5 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 3.2 }],
 };
 /** Whoever is behind fills the Fuse faster: `more` on top of the usual at `far` metres behind the leader, nothing up to `near`. */
 export const CHASE = { near: 25, far: 250, more: 1 };
@@ -143,7 +143,7 @@ export class Brown extends Items {
 
   /** A hit gets through unless the rider was hit a moment ago. */
   strike(x, by, how, told = false) {
-    const S = x.sim; if (x.net && !told) return false; if (!told && (S.immune > 0 || S.hitCd > 0 || S.oob > 0 || S.mode === 'crash' || x.done)) return false;
+    const S = x.sim; if (x.net && !told) return false; if (!told && (S.immune > 0 || S.hitCd > 0 || S.oob > 0 || S.mode === 'crash' || x.done)) return false; if (!told && this.blasts(S, how)) return false;
     S.hitCd = SAFE; if (!told) this.onStrike?.(x, by, how); x.tally.taken++; const net = !!x.net, kind = how === 'peel' ? 'banana' : how, mine = by && by !== x;
     if (mine) { by.tally.hits++; if (!by.net && by.sim.mode !== 'crash' && by.sim.oob <= 0) by.sim.addTrick(KIT[kind].trick, 300); if (!by.net && by.sim.mode !== 'crash') this.thank(by, P[kind][(by.kit.find(k => k?.id === kind)?.lv || 1) - 1].push); this.onHit?.(x, by); } this.log(by, kind, x);
     S.push.t = 0; S.emit('hurt', { by: by?.def.name, me: by === this.me, how, kind }); // on another player's rider only what can be seen of it: what it does to them is up to their own machine
@@ -154,8 +154,10 @@ export class Brown extends Items {
     if (how === 'salami') { if (!net) this.fling(S, 9); v(q.keep); }
     return true;
   }
+  /** Nothing gets through to a rider who is boosting: a boost costs a whole Fuse and is never wasted. */
+  blasts(S, how) { if (!(S.jet > 0)) return false; S.emit('blasted', { how }); return true; }
   /** The push for a hit. Two hits at once push for longer. */
-  thank(r, t) { const q = r.sim.push, on = q.t > 0; r.sim.push = { t: Math.min(LONG, (on ? q.t : 0) + t), a: Math.max(14, on ? q.a : 0), cap: Math.max(1.35, on ? q.cap : 0) }; }
+  thank(r, t) { const q = r.sim.push, on = q.t > 0; r.sim.push = { t: Math.min(LONG, (on ? q.t : 0) + t), a: Math.max(14, on ? q.a : 0), cap: Math.max(1.26, on ? q.cap : 0) }; }
   /** Too much on the board to go fast: over `top` m/s the rider loses speed for `slow` seconds. */
   weigh(S, q, t = q.slow) { S.heavy = t; S.heavyTop = q.top; }
   /** Another player's machine tells what happened to their rider. */
@@ -163,18 +165,18 @@ export class Brown extends Items {
   /** Who did what to whom, newest last, for the list on the screen. */
   log(by, id, to) { this.feed.push({ by, id, to, t: this.time }); if (this.feed.length > 4) this.feed.shift(); }
 
-  /** Computer riders wait for a sensible moment, share out their Fuse between boost and abilities, and don't gang up on the player. */
+  /** Computer riders wait for a sensible moment, use an ability or save up for the boost, and don't gang up on the player. */
   think(r, dt) {
-    if (r.net || !r.bot) return; this.dodge(r); const S = r.sim, taste = r.taste ?? .65; if (!r.plan) r.plan = this.rnd() < taste ? 'use' : this.rnd() < .4 ? 'full' : 'boost'; this.dash(r, dt);
+    if (r.net || !r.bot) return; this.dodge(r); const S = r.sim, taste = r.taste ?? .78; if (!r.plan) r.plan = this.rnd() < taste ? 'use' : 'boost'; this.dash(r, dt);
     if (r.done || (r.wait -= dt) > 0 || r.plan !== 'use' || S.mode === 'crash') return; r.wait = .25 + this.rnd() * (.9 - (r.bot.skill || .5) * .6);
     const L = [0, 1].filter(i => this.state(r, i) === 'ready' && this.good(r, r.kit[i])); if (L.length) { r.full = 0; if (this.use(r, L[this.rnd() * L.length | 0])) r.plan = null; return; } if (this.idle(r) && S.meter > .66) r.plan = 'boost'; // both take their pause, and there is Fuse to spare
     if (S.meter > .99 && (r.full = (r.full || 0) + r.wait) > 3) { r.full = 0; r.plan = 'boost'; } // nothing to throw at anybody, and a full Fuse takes no more
   }
   /** Nothing to use for another few seconds. */
   idle(r) { return [0, 1].every(i => !r.kit[i] || r.cool[i] > 3); }
-  /** When a computer rider boosts: to get going again after a hit, and otherwise on a clear stretch. 'full' saves up for the big one. The better the rider, the less they waste it. */
+  /** When a computer rider with a full Fuse boosts: to get going again after a hit, and otherwise on a clear stretch. The better the rider, the less they waste it. */
   dash(r, dt) {
-    const S = r.sim, k = r.bot.skill ?? .5, slow = S.heavy > .8 && S.meter > .33 && this.rnd() < dt * (.5 + 2 * k); if (r.done || S.jetCd > 0 || S.blind > 0 || S.loo > 0 || !(slow || r.plan === 'boost' || r.plan === 'full' && S.meter > .999)) return;
+    const S = r.sim, k = r.bot.skill ?? .5, slow = S.heavy > .8 && this.rnd() < dt * (.5 + 2 * k); if (r.done || S.meter < .999 || S.jet > 0 || S.blind > 0 || S.loo > 0 || !(slow || r.plan === 'boost')) return;
     if (S.mode !== 'rail' && (S.mode !== 'ground' || Math.abs(S.input.steer) > (k > .5 ? .35 : .8) || S.deep > .5)) return; if (!slow && (this.rnd() > dt * 3 || k > .4 && S.mode === 'ground' && M.kickers.some(q => q.s + q.len > S.s && q.s + q.len < S.s + S.speed * 1.2 && Math.abs(q.p - S.p) < q.w / 2))) return; if (S.fire()) r.plan = null;
   }
   /** What a computer rider does about something that is coming: jump over it or swerve. The better the rider, the more often they see it and the better they time it. */
@@ -228,7 +230,7 @@ export class Brown extends Items {
     this.lines = this.lines.filter(h => !h.dead);
   }
   /** The plunger holds on to somebody: no slip, just a drag. */
-  stick(x, by, told = false) { const S = x.sim; if (!told && S.hitCd > 0) return false; if (!told) this.onStrike?.(x, by, 'plunger'); S.hitCd = 1; x.tally.taken++; by.tally.hits++; if (!by.net) by.sim.addTrick(KIT.plunger.trick, 300); this.onHit?.(x, by); this.log(by, 'plunger', x); S.emit('hurt', { by: by.def.name, me: by === this.me, how: 'plunger', kind: 'plunger' }); S.hitCd = SAFE; return true; }
+  stick(x, by, told = false) { const S = x.sim; if (!told && (S.hitCd > 0 || this.blasts(S, 'plunger'))) return false; if (!told) this.onStrike?.(x, by, 'plunger'); S.hitCd = 1; x.tally.taken++; by.tally.hits++; if (!by.net) by.sim.addTrick(KIT.plunger.trick, 300); this.onHit?.(x, by); this.log(by, 'plunger', x); S.emit('hurt', { by: by.def.name, me: by === this.me, how: 'plunger', kind: 'plunger' }); S.hitCd = SAFE; return true; }
   floor(dt) {
     for (const m of this.patches) {
       m.t += dt; const L = PATCH[m.kind]; if (m.t > L.life) { m.dead = true; continue; } if (m.t < .25) continue;
@@ -243,7 +245,7 @@ export class Brown extends Items {
       for (const b of this.shots) if (b.to === R) add('s' + b.id, b.r, 'ball', b.T - b.t, b.T); for (const h of this.lines) if (h.to === R && !h.on) add('h' + h.id, h.r, 'plunger', h.T - h.t, h.T); for (const o of this.loos) if (o.to === R) add('l' + o.id, o.r, 'loo', o.T - o.t, o.T);
       if (S.mode === 'ground' && S.speed > 6 && S.hitCd <= 0) for (const m of this.patches) if (m.r !== R && !m.met.has(R)) { const left = (m.s - S.s) / S.speed; if (left < 0 || left > 1.3) continue; const x = S.pos.x + S.vel.x * left - m.x, z = S.pos.z + S.vel.z * left - m.z; if (x * x + z * z < (PATCH[m.kind].R + 1) ** 2) add(m.kind + m.r.seat, m.r, 'banana', left, 1.3); }
     }
-    if (t && t.key !== this.last) S.emit('threat', { kind: t.kind }); this.last = t?.key || null; this.threat = t;
+    if (t && S.jet > t.left) t = null; if (t && t.key !== this.last) S.emit('threat', { kind: t.kind }); this.last = t?.key || null; this.threat = t;
   }
   /** Riders the player's abilities would hit if the button were pressed now, for the marker above their heads. */
   marks() { const r = this.me; return r.done ? [] : [...new Set([0, 1].flatMap(i => r.kit[i] && this.state(r, i) === 'ready' ? this.goals(r, r.kit[i]) : []))]; }

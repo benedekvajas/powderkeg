@@ -67,7 +67,7 @@ export class Audio {
   ride(S, tunnel, crowd, slide = 0) {
     if (!this.ready) return; const t = this.ctx.currentTime, set = (p, v, k = .06) => p.setTargetAtTime(v, t, k), sp = S ? S.speed : 0, fast = clamp(sp / 48), ground = S && S.mode === 'ground', air = S && S.mode === 'air';
     // Big air: the drums drop out and the music goes under water, then everything slams back on landing. A crash slows the tape.
-    const big = air && S.airT > .35 && S.ttl > .22, down = S && S.mode === 'crash';
+    const big = air && S.airT > .35 && S.ttl > .22 && (!S.popped || S.airT + S.ttl > 1.7), down = S && S.mode === 'crash';
     set(this.stems.drums.gain, big ? 0 : 1, big ? .1 : .008); set(this.lp.frequency, this.hold ? 420 : down ? 700 : big ? 1100 : 20000, big || down ? .12 : .025); set(this.stems.lit.gain, S && (S.od > 0 || S.rule === 'press' && (S.meter > .999 || S.jet > 0)) ? 1 : 0, .15);
     set(this.sendS.gain, tunnel ? .5 : 0, .15); set(this.sendM.gain, tunnel ? .22 : 0, .15); if (this.voice && down !== this.wasDown) { this.wasDown = down; for (const n of this.voice.src) n.playbackRate.setTargetAtTime(down ? .86 : 1, t, down ? .16 : .1); }
     const L = this.loops; if (!L) return; const edge = ground ? clamp((S.carve || 0) * .6 + (S.slide || 0) * .6 + (S.deep || 0) * .2) * clamp(sp / 14) : 0;

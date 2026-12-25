@@ -204,17 +204,18 @@ export class RiderModel {
     // ---- which pose ----
     if (crash) { want = 'crash'; rate = 12; }
     else if (rail) want = S.railStyle === 'Nosepress' ? 'nose' : S.railStyle === 'Tailpress' ? 'tail' : 'rail';
-    else if (air) { want = S.grabNow ? grabPose(S.grabNow) : Math.abs(S.wFlip) > 2.5 ? 'flip' : 'air'; rate = S.grabNow ? 12 : 8; }
+    else if (air) { want = S.grabNow ? grabPose(S.grabNow) : Math.abs(S.wFlip) > 2.5 ? 'flip' : 'air'; rate = S.grabNow ? 12 : 8; if (S.free) roll = -S.lean * .35; }
     else { if (press) want = press > 0 ? 'nose' : 'tail'; else if (S.charge > .02 || S.input.jump) want = 'charge'; else if (drift * Math.abs(S.lean) > .3) want = 'ride'; else if (S.input.pitch < -.3) want = 'brake'; else if (S.input.pitch > .3 || S.boosting) want = 'tuck'; roll = -S.lean * (.6 + .25 * drift); }
     if ((air || rail) && S.super) { sup = S.super.i; u = clamp(S.super.t / 1.15); }
     if (S.shoveT > 0) { want = 'shove'; rate = 22; } if (S.whirl > 0 && !crash) { want = 'brake'; rate = 20; }
     if (show) { want = POSES[opt.pose] ? opt.pose : 'idle'; rate = opt.fast ? 60 : 6; roll = 0; }
     blend(this.cur, this.cur, POSES[want], 1 - Math.exp(-rate * dt)); this.roll = damp(this.roll, roll, 10, dt); this.airK = crash ? 1 : damp(this.airK, air ? 1 : 0, air ? 7 : 16, dt);
-    const squash = S.landT < .35 && ground && !show ? Math.sin(S.landT / .35 * Math.PI) : 0;
+    const squash = S.landT < .35 && ground && !show ? Math.sin(S.landT / .35 * Math.PI) : 0, leap = air && S.popped && S.airT < .36 && !S.grabNow && !show ? Math.sin(S.airT / .36 * Math.PI) : 0; // springing off the snow
     this.snow.value = crash ? Math.min(1, this.snow.value + dt * 2.5) : Math.max(show ? 0 : .06, this.snow.value - dt * .07);
     // Riding switch, the shoulders open toward the other end of the board: the same pose, mirrored
     const face = S.switch && !show; if (this.sw < 0) this.sw = face ? 1 : 0; this.sw = damp(this.sw, face && !(S.grabNow || sup >= 0) ? 1 : 0, 9, dt);
     const p = blend(this.pose, this.cur, this.sw > .001 ? mirror(this.mir, this.cur) : this.cur, this.sw), [h0, h1] = p.hand;
+    if (leap) { p.hips.y = Math.min(.98, p.hips.y + leap * .22); p.fold -= leap * .25; for (const h of p.hand) h.reach.y += .3 * leap; }
     p.hips.y -= squash * .24; p.fold += squash * .3; for (const h of p.hand) { h.reach.x += .1 * squash; h.reach.y += .16 * squash; h.reach.z += .14 * squash; }
     // ---- life ----
     if (crash) { for (const i of TWO) p.hand[i].reach.add(a.set(Math.sin(t * 13 + i * 2), Math.cos(t * 11 + i * 2), .3 * Math.sin(t * 9 + i)).multiplyScalar(.5)); p.fold += .25 * Math.sin(t * 7); }

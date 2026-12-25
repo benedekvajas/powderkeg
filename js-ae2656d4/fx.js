@@ -98,7 +98,7 @@ export class FX {
     R.track.mesh.material.uniforms.near.value = this.grooved ? 23 : 0; R.track.write(false, false); // close by, the real groove is there instead
     const hot = S.boosting || S.super || (S.mode === 'air' && S.od > 0) ? 1 : S.mode === 'air' && S.airT > .3 ? .13 : S.mode === 'rail' ? .5 : 0;
     [1, -1].forEach((e, i) => { model.tip(e, t1); const T = R.tr[i]; T.push(t1.x, t1.y, t1.z, 0, .05 + hot * .035, 0, hot * .75); T.write(true, true); });
-    if (S.boosting && !S.super) for (let i = 0; i < (S.rule === 'press' ? isPlayer ? 9 : 4 : isPlayer ? 3 : 1); i++) { const o = r() * (S.rule === 'press' ? 1.9 : 1); this.spark.add(S.pos.x - S.f.x * (.6 + o), S.pos.y + .1 + r() * .2, S.pos.z - S.f.z * (.6 + o), v.x * .6 + (r() - .5) * 3, v.y * .6 + r() * 2.5, v.z * .6 + (r() - .5) * 3, .22 + r() * .3, .2 + r() * .3, S.det ? 1.4 : 3.2, S.det ? 2.6 : 1.1, S.det ? 3.6 : .25, .9, -2, -.4); }
+    if (S.boosting && !S.super) for (let i = 0; i < (S.rule === 'press' ? isPlayer ? 14 : 6 : isPlayer ? 3 : 1); i++) { const o = r() * (S.rule === 'press' ? 1.9 : 1); this.spark.add(S.pos.x - S.f.x * (.6 + o), S.pos.y + .1 + r() * .2, S.pos.z - S.f.z * (.6 + o), v.x * .6 + (r() - .5) * 3, v.y * .6 + r() * 2.5, v.z * .6 + (r() - .5) * 3, .22 + r() * .3, .2 + r() * .3, S.det ? 1.4 : 3.2, S.det ? 2.6 : 1.1, S.det ? 3.6 : .25, .9, -2, -.4); }
     if (S.mode === 'rail') for (let i = 0; i < (isPlayer ? 4 : 1); i++) this.spark.add(S.pos.x, S.pos.y - .08, S.pos.z, v.x * .5 + (r() - .5) * 5, v.y * .5 + r() * 4, v.z * .5 + (r() - .5) * 5, .04 + r() * .06, .25 + r() * .4, 5, 2.4, .8, 1, 14, -.5);
     if (S.mode === 'crash' && S.pos.y < M.ground(S.pos.x, S.pos.z, {}).h + .5) this.puff(S.pos, isPlayer ? 2 : 1, 2 + sp * .1, .5, v);
   }

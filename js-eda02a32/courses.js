@@ -1,5 +1,5 @@
 // The courses besides the mountain: a city at night, and two short experimental tracks. Data only.
-import { S, K, R, PIT, DROP, SHELF, ISLE, ROLL, GULLY, CAR, BAR } from './mountain.js';
+import { S, K, R, PIT, DROP, SHELF, ISLE, ROLL, GULLY, PAD, CAR, BAR, placed } from './mountain.js';
 
 /** Corners in a row, one for every letter: L or R. They look like the place before them. */
 const turn = (way, len, deg, W) => ({ way, len, deg, W });
@@ -121,3 +121,14 @@ export const COURSES = [
   },
 ];
 export const courseOf = id => COURSES.find(c => c.id === id);
+/** Halogen as its own race in the main menu, with the rules of the Keg Run. The houses are built for the ramps and rails of the course above, so nothing of it moves: there is only something added. */
+export const HALOGEN = { ...structuredClone(COURSES.find(c => c.id === 'city')), id: 'run-city', plain: true, gaps: 1, kerb: true, ease: .015, /* computer riders know the city a little too well */  holes: [{ s: 1158, to: 1168, w: 10, h: 14.5 }, { s: 1462, to: 1482, w: 12, h: 14.5 }, { s: 5131, to: 5511, w: 11, h: 10.4 }] /* through two buildings and the subway, never over them */, from: 20, pace: [120, 157, 153, 171, 159, 143, 160, 149, 147, 160, 159, 162, 157, 171, 178, 161, 164, 134, 138, 159, 150, 159, 151, 169, 139, 159, 178, 160, 163, 160, 162], blurb: 'One long race from the highest roof in the city down to the sea.', good: ['plunger', 'ball'] };
+{ // boost pads as on the other maps, three flying rails turned into long blue ones, and a last jump that lands before the line
+  const put = (name, ...f) => HALOGEN.sections.find(s => s.name === name).feats.push(...f), rail = (name, s, o) => Object.assign(HALOGEN.sections.find(q => q.name === name).feats.find(f => f.t === 'rail' && f.s === s && f.fly), { fast: 1, neon: 1, ...o });
+  put('Penthouse Row', PAD(45, 0, 6), PAD(168, 6), PAD(250, 0, 5)); put('Billboard Drop', PAD(78, 0, 6), PAD(292, 0, 6)); put('The Skybridge', PAD(18, 0, 4), PAD(170, 0, 4)); put('Scaffold Nine', PAD(98, 1), PAD(272, 0, 6)); put('Storm Drain', PAD(45, 0, 5), PAD(285, 0, 5));
+  put('Neon Canyon', PAD(38, -6), PAD(148, 0, 5), PAD(312, 0, 5), PAD(540, 4)); put('Static Square', PAD(20, 0, 6), PAD(161, 0, 6), PAD(300, 0, 6)); put('The Flyover', PAD(20, 0, 5), PAD(140, 0, 5), PAD(362, -4)); put('Winter Park', PAD(38, 11), PAD(134, 0, 5), PAD(246, -13), PAD(358, 2, 6));
+  put('Blue Line', PAD(22, 2, 5), PAD(225, 0, 4), PAD(362, 0, 5)); put('Brick Row', PAD(18, -4), PAD(138, -1, 5), PAD(298, 0, 5)); put('Container Port', PAD(92, -9), PAD(210, 4), PAD(356, 0, 6)); put('Pier Nine', PAD(165, -9), PAD(165, 9));
+  rail('Penthouse Row', 291, { len: 88, p1: -5 }); rail('The Flyover', 171, { len: 125, p1: 1 });
+  const E = HALOGEN.sections.find(s => s.name === 'Pier Nine').feats; E.splice(E.findIndex(f => f.t === 'kicker' && f.s === 65), 1); E[E.findIndex(f => f.t === 'kicker')] = K(46, 0, 'l', 20);
+}
+HALOGEN.to = placed(HALOGEN, 5490);

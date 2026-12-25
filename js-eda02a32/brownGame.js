@@ -4,7 +4,7 @@ import * as M from './mountain.js';
 import * as C from './career.js';
 import * as In from './input.js';
 import { Match, Brown, KIT, KINDS, P, parts, FLIPS, Spark, fuseOf, LAUNCH } from './brown.js';
-import { RUNS } from './tracks.js';
+import { RUNS, HALOGEN } from './tracks.js';
 import { clamp } from './util.js';
 import { goggles } from './brownView.js';
 import { ICON } from './icons.js';
@@ -16,29 +16,32 @@ export const LEVELS = { easy: { name: 'Easy', w: .64, k: .14, t: .65 }, normal: 
 const LIMIT = 30; // seconds the others get once the first rider is over the line
 const KEG = 1.02, g0 = {}; // how high a rider stands on the start line
 const v = new THREE.Vector3(), WATER = { r: .35, g: .75, b: 1.15 };
-export const raceOf = i => { const t = RUNS[i]; return { id: 'brown', brown: true, type: 'race', course: t.id, zone: t.zone.id, name: t.name, from: t.from, to: t.to, goals: [], race: i }; };
+/** Race i of a match, or the single one through Halogen. */
+export const raceOf = (i, one) => { const t = one ? HALOGEN : RUNS[i]; return { id: 'brown', brown: true, type: 'race', course: t.id, zone: t.zone.id, name: t.name, from: t.from, to: t.to, goals: [], race: i, one: !!one }; };
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 export class BrownRun {
   constructor(g) { goggles(); this.g = g; this.m = null; this.mine = 0; this.seats = []; }
   get save() { return C.save.brown ||= { level: 'normal', played: 0, won: 0, best: 0 }; }
-  /** A match alone: five computer riders, each a little better or worse than the chosen level. */
+  /** What is kept of the single races through Halogen. */
+  get city() { return this.save.city ||= { played: 0, won: 0, best: 0, time: 0 }; }
+  /** Alone against five computer riders, each a little better or worse than the chosen level. `one`: a single race through Halogen, else a match of three. */
   begin() {
     this.g.net.leave(); const L = LEVELS[this.save.level] || LEVELS.normal, me = this.g.rider(), off = shuffle([-1, -.5, 0, .5, 1]);
     this.mine = 0; this.seats = [{ r: me.id }, ...shuffle(C.RIDERS.filter(d => d.id !== me.id)).map((d, i) => ({ r: d.id, b: 1, k: clamp(L.k + off[i] * .15, .05, .98), w: L.w + off[i] * .03, y: .35 + Math.random() * .55, t: (.4 + Math.random() * .5) * (L.t || 1), s: Math.random() * 1e6 | 0 }))];
-    this.m = new Match(6); this.g.ui.deal();
+    this.m = new Match(6, Math.random, this.one); this.g.ui.deal();
   }
   /** What a rider is called. */
   name(i) { const s = this.seats[i]; return s.n || this.def(i).name; }
   def(i) { return C.RIDERS.find(d => d.id === this.seats[i].r); }
   /** net: the race as the friends in it know it. */
-  ride(net) { const g = this.g; g.start({ ...raceOf(this.m.d.race), ...(net ? { net } : {}) }).then(() => { if (net && g.net.race !== net && g.net.crew.s) g.net.crew.show(false); }); }
+  ride(net) { const g = this.g; g.start({ ...raceOf(this.m.d.race, this.m.d.one), ...(net ? { net } : {}) }).then(() => { if (net && g.net.race !== net && g.net.crew.s) g.net.crew.show(false); }); }
 
   pick(id, slot) { return this.m.pick(this.mine, id, slot); }
   keep() { if (this.m.picker === this.mine) this.m.skip(); }
   /** Everybody on the start line, with their own abilities. Returns the rules for this race. */
   cast(ev, pl) {
-    const g = this.g, X = this.m.d.grid[ev.race].map(i => -7.5 + i * 3);
+    const g = this.g, X = this.m.d.grid[ev.race].map((i, _, L) => (i - (L.length - 1) / 2) * 3);
     this.R = this.seats.map((s, i) => {
       const d = this.def(i), n = this.name(i); let r = pl; if (i !== this.mine) r = g.add({ ...d, name: n, full: s.n || d.full }, EVEN, ev.from, 0, s.b ? { skill: s.k, style: s.y, seed: s.s + ev.race, aggro: .12 } : null); else if (s.n) pl.def = { ...pl.def, name: n, full: n };
       r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.start = ''; r.hop = 0; r.sim.reset(ev.from, X[i]); r.keg = r.sim.pos.clone(); r.began = i === this.mine ? '' : Spark.luck(s.k ?? .5); r.leave = { green: .06, near: .2, none: .55 + Math.random() * .9, burst: -1 }[r.began] ?? -1; r.sim.pos.y += KEG; r.pp.copy(r.sim.pos); return r;
@@ -75,7 +78,7 @@ export class BrownRun {
   }
   smoke(p, n, k = 3) { for (let i = 0; i < n; i++) { const c = .1 + Math.random() * .14; this.g.fx.snow.add(p.x + (Math.random() - .5), p.y + Math.random(), p.z + (Math.random() - .5), (Math.random() - .5) * k, 1.5 + Math.random() * k, (Math.random() - .5) * k, .9 + Math.random() * .8, 1.6, c, c, c * 1.1, .6, -1, 1.2); } }
   /** Riders from first to last, right now. */
-  order() { return [...this.R].sort((a, b) => (a.done || 1e6 - a.sim.s) - (b.done || 1e6 - b.sim.s)); }
+  order() { const at = r => r.done || (r.out ? 2e6 : 1e6) - r.sim.s; return [...this.R].sort((a, b) => at(a) - at(b)); }
   step(dt) {
     if (this.g.ev.tutor) return this.g.ev.tutor.tick(dt);
     const g = this.g, N = g.ev.net && g.net, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
@@ -89,8 +92,8 @@ export class BrownRun {
   }
   /** The race is settled: hand out the points. */
   raceOver() { this.m.finish((this.held || this.order()).map(r => r.seat)); this.settled(); this.g.ui.points(); }
-  settled() { const n = this.m.d.places.length; this.over = this.R && this.g.ev?.brown && this.g.ev.race === n - 1 ? this.R.map(r => ({ tally: r.tally, t: r.done })) : null; if (this.m.over) this.tallyUp(); }
-  tallyUp() { const S = this.save, T = this.m.table(), p = 1 + T.findIndex(x => x.seat === this.mine); S.played++; if (p === 1) S.won++; S.best = S.best ? Math.min(S.best, p) : p; C.store(); }
+  settled() { const n = this.m.d.places.length; this.over = this.R && this.g.ev?.brown && this.g.ev.race === n - 1 ? this.g.me.tally : null; this.times = this.over ? this.R.map(r => [r.seat, r.done, Math.max(0, this.g.ev.to - r.sim.s)]) : []; if (this.m.over) this.tallyUp(); }
+  tallyUp() { const one = this.m.d.one, S = one ? this.city : this.save, T = this.m.table(), p = 1 + T.findIndex(x => x.seat === this.mine); S.played++; if (p === 1) S.won++; S.best = S.best ? Math.min(S.best, p) : p; const t = one && this.over && this.g.me.done; this.record = false; if (t) { this.record = !S.time || t < S.time; if (this.record) S.time = +t.toFixed(3); } C.store(); }
 
   // ---- in the race, drawn and heard ----
   look(S, dt) {
@@ -117,8 +120,8 @@ export class BrownRun {
       if (me) { g.shake = Math.max(g.shake, .25); In.rumble(.5, .4, 160); const k = e.slot ? 'br-two' : 'br-use'; if (!K[k]) { K[k] = 1; C.store(); U.untip(k); } U.slotDo(e.slot, 'hit'); }
     }
     if (e.type === 'jet') {
-      A.fx('rocket', mine ? 1 : near * .6, pan); A.fx('kegblast', mine ? .75 : near * .35, pan); fx.burst(up(.4), mine ? 110 : 34, 17, { r: 4, g: 1.7, b: .4 }, .45, .8); fx.puff(up(.1), mine ? 60 : 20, 12, .9, S.vel, 5); fx.ringAt(S.pos);
-      if (mine) { g.kick = 2.6; g.shake = Math.max(g.shake, .85); g.flash = Math.max(g.flash, .3); In.rumble(1, .9, 600); U.slotDo(2, 'hit'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
+      A.fx('rocket', mine ? 1 : near * .6, pan); A.fx('kegblast', mine ? .75 : near * .35, pan); fx.burst(up(.4), mine ? 60 : 24, 17, { r: 1.7, g: .6, b: .1 }, .4, .6); fx.puff(up(.1), mine ? 60 : 20, 12, .9, S.vel, 5); fx.ringAt(S.pos);
+      if (mine) { g.kick = 2.6; g.shake = Math.max(g.shake, .85); g.flash = Math.max(g.flash, .1); In.rumble(1, .9, 600); U.slotDo(2, 'hit'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
     }
     if (e.type === 'peel') { sound('plop', near * .6); if (me) In.rumble(.2, .1, 50); } if (e.type === 'peelfly') view?.bit('peel', v.set(e.x, e.y + .4, e.z), S.vel, 1, 1.2, 2);
     if (e.type === 'slap') { if (e.n) { sound('smack'); if (near) { fx.burst(up(1), 26, 11, { r: 4, g: 3, b: 1 }, .3, .4); spray({ r: .97, g: 1, b: 1.05 }, 14, 9, 3, .2); } } if (me && !e.n) U.call('Nobody in reach', 'The salami only hits riders right beside you'); }

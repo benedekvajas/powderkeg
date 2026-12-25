@@ -4,6 +4,8 @@ A snowboarding game that runs in the browser. One huge mountain and a neon city 
 
 **The Keg Run** is the main mode, alone or with friends: three races, six riders, five abilities. Tricks fill the Fuse. A full Fuse is one boost: all of it burns in one huge push. An ability costs one or two of its three parts and then needs a moment before you can use it again.
 
+**Halogen** is one long race through a neon city, from the highest roof down to the sea, with the same rules. Everybody is dealt one ability and picks a second one before the start. First over the line wins.
+
 After an update, press Ctrl+F5 once. Players with different versions cannot meet in a room.
 
 The city is built by the C++ program in `cityCode.js` (compiled to WebAssembly) when you first go there.

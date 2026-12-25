@@ -3,7 +3,7 @@
 import * as M from './mountain.js';
 import { Items, PATCH } from './items.js';
 import { TUNE } from './sim.js';
-import { RUNS } from './tracks.js';
+import { RUNS, HALOGEN } from './tracks.js';
 import { hangKegs } from './kegs.js';
 import { clamp, lerp, rng } from './util.js';
 
@@ -72,15 +72,30 @@ export class Spark {
 const mix = (a, rnd) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; };
 /** Seats are numbers from 0. Everything here is plain data, so it can travel between players as it is. */
 export class Match {
-  constructor(n = 6, rnd = Math.random) {
+  /** one: a single race through Halogen instead of three. Everybody has two abilities from the start, one dealt and one of their own choice. */
+  constructor(n = 6, rnd = Math.random, one = false) {
     this.rnd = rnd; const K = [...KINDS].sort((a, b) => a < b ? -1 : 1), deal = mix([...K, K[rnd() * K.length | 0]], rnd); // five abilities, six riders: one is dealt twice
-    this.d = { fuse: [0, 1, 2].map(() => 1 + rnd() * 999998 | 0), grid: [0, 1, 2].map(() => mix([0, 1, 2, 3, 4, 5], rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % deal.length], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+    this.d = { fuse: [0, 1, 2].map(() => 1 + rnd() * 999998 | 0), grid: [0, 1, 2].map(() => mix(Array.from({ length: n }, (_, i) => i), rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % deal.length], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [], one: +!!one };
+    if (one) for (const k of this.d.kit) k[1] = this.other(k[0].id); // until somebody picks
   }
-  get final() { return this.d.race === 2; }
-  get over() { return this.d.places.length === 3; }
-  get course() { return RUNS[this.d.race]; }
+  /** An ability at random, but not this one. */
+  other(no) { const L = KINDS.filter(id => id !== no); return { id: L[this.rnd() * L.length | 0], lv: 1 }; }
+  /** Somebody comes in between two races and gets a new place at the end of the list. was: what leave() gave back for somebody who was here before. */
+  join(was) {
+    const d = this.d, i = d.pts.length, kit = was ? was.kit.map(k => k && { ...k }) : [this.other(), null]; if ((d.one || d.places.length > 1) && !kit[1]) kit[1] = this.other(kit[0].id); // whoever comes before the last race gets two abilities, like everybody else, and then an upgrade
+    d.pts.push(was?.pts || 0); d.gain.push(was?.got === d.race ? was.gain : 0); d.kit.push(kit); d.last.push(i); d.grid.forEach(L => L.push(i)); d.places.forEach((L, j) => { if (L[was?.at[j]] === -1) L[was.at[j]] = i; });
+    if (d.left) if (was?.got === d.race && was.picked) { d.order.unshift(i); d.turn++; } else d.order.push(i); return i; // picks last, but nobody picks twice
+  }
+  /** Somebody is gone for good: their place closes up. The races they rode keep a gap (-1), so that nobody else's results change. Returns what they had. */
+  leave(i) {
+    const d = this.d, k = d.order.indexOf(i), was = { pts: d.pts[i], kit: d.kit[i], gain: d.gain[i] || 0, at: d.places.map(L => L.indexOf(i)), got: d.race, picked: +(k >= 0 && k < d.turn) }, out = L => { const x = L.indexOf(i); if (x >= 0) L.splice(x, 1); L.forEach((s, j) => { if (s > i) L[j]--; }); }; if (k >= 0 && k < d.turn) d.turn--;
+    for (const L of [d.pts, d.gain, d.kit]) L.splice(i, 1); for (const L of [d.last, d.order, ...d.grid]) out(L); for (const L of d.places) L.forEach((s, j) => { L[j] = s === i ? -1 : s > i ? s - 1 : s; }); return was;
+  }
+  get runs() { return this.d.one ? [HALOGEN] : RUNS; }
+  get over() { return this.d.places.length === this.runs.length; }
+  get course() { return this.runs[this.d.race]; }
   /** What each place is worth in this race. */
-  worth(place, race = this.d.race) { return POINTS[place - 1] * (race === 2 ? 2 : 1); }
+  worth(place, race = this.d.race) { return POINTS[place - 1] * (race === 2 && !this.d.one ? 2 : 1); }
   /** Seats from first to last. order: how the race stands or ended, first to last. With `live` its points are counted in already. */
   table(order = this.d.last, live = false) { const p = this.d.pts.map((x, i) => x + (live ? this.worth(order.indexOf(i) + 1) : 0)); return p.map((x, i) => ({ seat: i, pts: x })).sort((a, b) => b.pts - a.pts || order.indexOf(a.seat) - order.indexOf(b.seat)); }
   /** A race is over. order: seats from first to last. */
@@ -88,6 +103,8 @@ export class Match {
     const d = this.d; d.last = [...order]; d.places.push([...order]); d.gain = d.pts.map((_, i) => this.worth(order.indexOf(i) + 1)); d.pts = d.pts.map((x, i) => x + d.gain[i]);
     if (this.over) return; d.race++; d.left = Object.fromEntries(KINDS.map(k => [k, EACH])); d.turn = 0; d.order = this.table().map(x => x.seat).reverse();
   }
+  /** The second ability of a single race, before it starts. Everybody picks for themselves, and there is enough of everything. */
+  second(seat, id) { const d = this.d, k = d.kit[seat]; if (!d.one || this.over || !k || !KINDS.includes(id) || k[0].id === id) return false; k[1] = { id, lv: 1 }; return true; }
   /** Whose turn it is to pick, or -1 when everybody has. */
   get picker() { const d = this.d; return d.left && d.turn < d.order.length ? d.order[d.turn] : -1; }
   /** What picking this would do: 'new', 'up', 'swap', or why not: 'gone', 'have', 'max'. After the first race everybody gets a second ability, after the second everything on the table is the upgraded version: take your own one, or swap one of yours for another. */
@@ -202,7 +219,7 @@ export class Brown extends Items {
   }
 
   step(dt) {
-    this.time += dt; this.meCd -= dt; let top = 0; for (const r of this.racers) if (r.sim.s > top) top = r.sim.s;
+    this.time += dt; this.meCd -= dt; let top = 0; for (const r of this.racers) if (!r.out && r.sim.s > top) top = r.sim.s;
     for (const r of this.racers) { r.chase = r.done ? 0 : clamp((top - r.sim.s - CHASE.near) / (CHASE.far - CHASE.near)) * CHASE.more; r.sim.fillRate = 1 + r.chase; }
     for (const r of this.racers) { const S = r.sim; if (!(S.heavy > 0)) continue; S.heavy -= dt; if (r.net || S.mode === 'crash' || S.oob > 0) continue; if (S.mode === 'rail') S.railV = Math.min(S.railV, lerp(S.railV, S.heavyTop, WEIGH * dt)); else { const v = Math.hypot(S.vel.x, S.vel.z); if (v > S.heavyTop) { const k = 1 - WEIGH * dt * (1 - S.heavyTop / v); S.vel.x *= k; S.vel.z *= k; } } }
     for (const r of this.racers) {

@@ -11,7 +11,7 @@ import { RIDERS } from './career.js';
 import { TRACKS } from './tracks.js';
 import { clamp, cleanName } from './util.js';
 
-const V = 7, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
+const V = 9, SEND = 50, GONE = 6000, LOADING = 20000, MODES = ['ground', 'air', 'rail', 'crash'], RAILS = ['', 'Nosepress', 'Tailpress', 'Boardslide'], HOWS = [...Object.keys(ITEMS), ...Object.keys(EXTRA), 'brown', 'yellow', 'cloud', 'peel', 'missed', 'held'];
 const num = (x, a = -1e6, b = 1e6) => typeof x === 'number' && x >= a && x <= b ? x : 0, int = (x, n) => Number.isInteger(x) && x >= 0 && x < n ? x : -1;
 export const riderOf = id => RIDERS.find(r => r.id === id) || RIDERS[0], g = {};
 
@@ -63,7 +63,7 @@ export class Net {
   /** Leave this room and go to another one. */
   async move(code) { await this.joining; this.leave(); this.code = code; return this.enter(); }
   async enter() { if (!await this.connect()) return false; if (!this.here) { this.here = true; this.j = Date.now(); this.key = ''; } return true; }
-  leave() { this.endRace(); this.crew.drop(); if (this.here && this.room) this.room.presence({ pk: null }).catch(() => {}); if (this.direct && this.room) { this.closing = this.room.close(); this.room = null; history.replaceState(null, '', location.pathname + location.search); } this.here = false; }
+  leave() { this.endRace(); this.crew.drop(); this.crew.level = 'off'; if (this.here && this.room) this.room.presence({ pk: null }).catch(() => {}); if (this.direct && this.room) { this.closing = this.room.close(); this.room = null; history.replaceState(null, '', location.pathname + location.search); } this.here = false; }
 
   // ---- who is here ----
   /** Everyone with the lobby open or in a race, the one who joined first on top. */
@@ -132,7 +132,8 @@ export class Net {
     S.forEach((s, i) => {
       const r = this.R[i]; if (r === g.me) { if (away && !g.finished) this.catchUp(L, i); return; }
       // a player who has not loaded yet only counts as gone after the wait at the start
-      const there = s.p && (this.alive(by[s.p]) || by[s.p] && g.hold), mine = there ? false : host === me; if (s.p && !there && !this.gone[i] && !g.hold) { this.gone[i] = 1; if (!r.done) g.ui.note(by[s.p]?.d.hid ? `${r.def.name} switched to another window. The computer rides for them` : `${r.def.name} left. A computer rider took over`); } if (there && this.gone[i]) { this.gone[i] = 0; g.ui.note(`${r.def.name} is back`); }
+      const there = s.p && (this.alive(by[s.p]) || by[s.p] && g.hold), quit = s.p && !there && !g.hold && this.race.brown && !this.race.cpu && !by[s.p]?.d.hid, mine = there || quit ? false : host === me; if (s.p && !there && !this.gone[i] && !g.hold) { this.gone[i] = 1; if (!r.done) g.ui.note(quit ? `${r.def.name} left the race` : by[s.p]?.d.hid ? `${r.def.name} switched to another window. The computer rides for them` : `${r.def.name} left. A computer rider took over`); } if (there && this.gone[i]) { this.gone[i] = 0; g.ui.note(`${r.def.name} is back`); }
+      if (quit && !r.out && !r.done) g.dropOut(r); else if (!quit && r.out) g.bench(r, false); // no computer rider takes over in a room without them
       if (mine && r.net) { r.net.release(); g.drive(r, s); } else if (!mine && !r.net) { r.bot = null; new Puppet(r); }
     });
   }

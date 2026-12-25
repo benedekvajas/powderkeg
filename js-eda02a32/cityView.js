@@ -178,8 +178,8 @@ const COATS = ['#ff5a1f', '#ffd23d', '#19b8c8', '#e8f0f7', '#4a78b8', '#d72c4f',
 
 /** Everything that is drawn for the city, on top of the snow, ramps and rails that every course has. */
 export class CityView {
-  constructor(scene, mats, detail, lite) {
-    Object.assign(this, { scene, mats, detail, lite }); this.built = built(lite, detail); this.dots = dots(); this.group = new THREE.Group(); scene.add(this.group); this.sets = []; this.at = new THREE.Vector3(1e9, 0, 0); this.pictures();
+  constructor(scene, mats, detail, lite, phone) {
+    Object.assign(this, { scene, mats, detail, lite, phone }); this.built = built(lite, detail); this.dots = dots(); this.group = new THREE.Group(); scene.add(this.group); this.sets = []; this.at = new THREE.Vector3(1e9, 0, 0); this.pictures();
   }
   /** The pictures on walls and screens. The walls start in plain colours until theirs are there. */
   pictures() {
@@ -202,7 +202,7 @@ export class CityView {
     time.value = this.mats.time?.value ?? time.value; this.around(); if (!this.towers) return; this.group.visible = true; const P = cam.position, e = cam.matrixWorld.elements, l0 = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / l0, fz = -e[10] / l0;
     if (P.distanceToSquared(this.at) < 144 && fx * this.fx + fz * this.fz > .995) return; this.at.copy(P); this.fx = fx; this.fz = fz;
     const wide = Math.cos(Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + .22)); // half the view, and a little for what turns into it before the next look
-    const near = (this.lite ? 0 : this.detail > 1 ? 330 : this.detail > .8 ? 220 : 110) ** 2, far = Math.max(700, view * 1.25) ** 2, count = [new Array(20).fill(0), new Array(20).fill(0)];
+    const near = (this.lite ? 0 : this.detail > 1 ? 330 : this.detail > .8 ? 220 : 110) ** 2, far = Math.max(700, view * (this.phone ? .85 : 1.25)) ** 2, count = [new Array(20).fill(0), new Array(20).fill(0)];
     for (const t of this.towers) { const d = (t.x - P.x) ** 2 + (t.z - P.z) ** 2; if (d > far) continue; if (d > 14400 && (t.x - P.x) * fx + (t.z - P.z) * fz + 30 < wide * Math.sqrt(d)) continue; const l = d < near ? 0 : 1; this.sets[l][t.v].setMatrixAt(count[l][t.v]++, t.m); }
     for (const l of [0, 1]) for (const m of this.sets[l]) { m.count = count[l][m.userData.v]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
   }

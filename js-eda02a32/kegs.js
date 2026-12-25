@@ -2,6 +2,7 @@
 // straight up the middle, let go right at the lip, and steered through the zigzag. They never follow where somebody steers.
 import * as M from './mountain.js';
 import { RiderSim, TUNE, underRoof } from './sim.js';
+import { walls, ball } from './solid.js';
 import { clamp, wrapPi } from './util.js';
 
 const RIDER = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 }, w = {};
@@ -15,7 +16,7 @@ export function hangKegs(course) {
 /** Puts the five kegs over ramp k where a perfect jump at speed v flies. Only the speed counts: they always hang over the middle of the ramp and its own zigzag, wherever the rider is or points. */
 export function kegsAt(k, v, at) {
   const x = (Math.min(TOP, Math.max(LOW, k.pace * SLOW, v)) - LOW) / STEP, i = Math.min(Math.floor(x), Math.ceil((TOP - LOW) / STEP) - 1), f = x - i, a = k.arcs[i] ||= perfect(k, LOW + i * STEP), b = k.arcs[i + 1] ||= perfect(k, LOW + (i + 1) * STEP);
-  a.forEach((p, j) => { const q = b[j], o = at[j]; o.x = p.x + (q.x - p.x) * f; o.y = p.y + (q.y - p.y) * f; o.z = p.z + (q.z - p.z) * f; }); return at;
+  a.forEach((p, j) => { const q = b[j], o = at[j]; o.x = p.x + (q.x - p.x) * f; o.y = p.y + (q.y - p.y) * f; o.z = p.z + (q.z - p.z) * f; if (M.course.city) free(o); }); return at;
 }
 /** Where a perfect jump over this ramp at speed v passes, at the five moments that get a keg. */
 function perfect(k, v) {
@@ -35,5 +36,10 @@ function perfect(k, v) {
   };
   let T = S.ttl, f = fly(T, 0); for (let i = 0; i < 3 && f.to < T - .04; i++) f = fly(T = f.to, 0); // under a roof it is over sooner than it looked
   for (let lean = 1, n = -f.n; f.off > 0 && lean <= 14; lean++) { const q = fly(T, n * lean); if (q.off < f.off) f = q; }
-  return f.out;
+  if (M.course.city) for (const q of f.out) free(q); return f.out;
+}
+/** Between houses and signs a keg makes room: down or up to where a rider passes, and never past the edge of a roof. */
+function free(q) {
+  M.toCourse(q.x, q.z, w); const W = M.widthAt(w.s) - 1.5; if (Math.abs(w.p) > W) { const s = w.s, p = Math.sign(w.p) * W, h = q.y - M.ground(q.x, q.z, {}).h; M.toWorld(s, p, q); q.y = M.terrain(s, p) + clamp(h, 1.2, 30); }
+  if (!walls()) return; const y = q.y, low = M.ground(q.x, q.z, {}).h + 1; for (let d = 0; d < 14; d += .5) for (const e of [-1, 1]) { const h = Math.max(low, y + d * e); if (!ball(q.x, h, q.z, .9)) { q.y = h; return; } }
 }

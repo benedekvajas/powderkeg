@@ -59,15 +59,15 @@ export class FX {
     this.flakes = new THREE.Points(g, this.flakeM); this.flakes.frustumCulled = false; this.flakes.renderOrder = 6; scene.add(this.flakes); this.off = new THREE.Vector3();
     // Pickups
     this.pm = new THREE.InstancedMesh(kegGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .84 }), M.pickups.length); this.pm.frustumCulled = false; scene.add(this.pm); this.mx = new THREE.Matrix4(); this.py = new THREE.Quaternion();
-    // Where you will land
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(.72, 1, 36), new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6 })); this.ring.renderOrder = 4; this.ring.visible = false; scene.add(this.ring);
+    // The rider's shadow where they will land, not straight below them
+    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 })); this.shade.renderOrder = 4; this.shade.visible = false; scene.add(this.shade);
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(.8, 24), new THREE.MeshBasicMaterial({ color: '#0a1c30', transparent: true, opacity: .35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.blob.renderOrder = 4; scene.add(this.blob);
     // Wind streaks: the sense of speed that plain white snow can't give
     const N = this.wn = q.lite ? 26 : 64; this.wp = new Float32Array(N * 6); this.wo = Array.from({ length: N }, () => new THREE.Vector3((Math.random() - .5) * 26, Math.random() * 9, (Math.random() - .5) * 44)); const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(this.wp, 3));
     this.wind = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false })); this.wind.frustumCulled = false; this.wind.renderOrder = 6; scene.add(this.wind);
     this.hoop = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(.1, .95, .8), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); this.hoop.visible = false; this.hoop.renderOrder = 5; scene.add(this.hoop);
   }
-  /** A quick ring on the snow for a perfect pop or a clean landing. */
+  /** A quick ring on the snow for a clean landing or a bang. Never for a jump: in the air the only thing on the snow is the landing shadow. */
   ringAt(p) { const g = M.ground(p.x, p.z, gg); M.normalAt(p.x, p.z, g.ramp, t1); this.hoop.position.set(p.x, g.h + .15, p.z); this.hoop.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.hoopT = .45; }
   streaks(dt, S, cam, on) {
     this.hoopT = Math.max(0, (this.hoopT || 0) - dt); this.hoop.visible = this.hoopT > 0; if (this.hoop.visible) { const k = 1 - this.hoopT / .45; this.hoop.scale.setScalar(.8 + k * 2); this.hoop.material.opacity = .55 * (1 - k); if (S) this.hoop.position.addScaledVector(S.vel, dt * .8); }
@@ -97,9 +97,12 @@ export class FX {
     } else if (!R.gap) { R.gap = true; const q = R.track.pts[0]; if (q) R.track.push(...q.slice(0, 6), 0); }
     R.track.mesh.material.uniforms.near.value = this.grooved ? 23 : 0; R.track.write(false, false); // close by, the real groove is there instead
     const hot = S.boosting || S.super || (S.mode === 'air' && S.od > 0) ? 1 : S.mode === 'air' && S.airT > .3 ? .13 : S.mode === 'rail' ? .5 : 0;
-    [1, -1].forEach((e, i) => { model.tip(e, t1); const T = R.tr[i]; T.push(t1.x, t1.y, t1.z, 0, .05 + hot * .035, 0, hot * .75); T.write(true, true); });
-    if (S.boosting && !S.super) for (let i = 0; i < (S.rule === 'press' ? isPlayer ? 14 : 6 : isPlayer ? 3 : 1); i++) { const o = r() * (S.rule === 'press' ? 1.9 : 1); this.spark.add(S.pos.x - S.f.x * (.6 + o), S.pos.y + .1 + r() * .2, S.pos.z - S.f.z * (.6 + o), v.x * .6 + (r() - .5) * 3, v.y * .6 + r() * 2.5, v.z * .6 + (r() - .5) * 3, .22 + r() * .3, .2 + r() * .3, S.det ? 1.4 : 3.2, S.det ? 2.6 : 1.1, S.det ? 3.6 : .25, .9, -2, -.4); }
-    if (S.mode === 'rail') for (let i = 0; i < (isPlayer ? 4 : 1); i++) this.spark.add(S.pos.x, S.pos.y - .08, S.pos.z, v.x * .5 + (r() - .5) * 5, v.y * .5 + r() * 4, v.z * .5 + (r() - .5) * 5, .04 + r() * .06, .25 + r() * .4, 5, 2.4, .8, 1, 14, -.5);
+    [1, -1].forEach((e, i) => { model.tip(e, t1); const T = R.tr[i]; T.push(t1.x, t1.y, t1.z, 0, .05 + hot * .035, 0, hot * (S.boosting && S.rule === 'press' ? .3 : .75)); T.write(true, true); });
+    // Counted per second, not per picture: a fast screen would otherwise pile up two or three times the light
+    const press = S.rule === 'press', per = n => { n *= dt * 60; return Math.floor(n) + (r() < n % 1 ? 1 : 0); }, fire = press ? .4 : 1;
+    if (S.boosting && !S.super) for (let i = per(press ? isPlayer ? 7 : 4 : isPlayer ? 3 : 1); i > 0; i--) { const o = r() * (press ? 1.9 : 1); this.spark.add(S.pos.x - S.f.x * (.6 + o), S.pos.y + .1 + r() * .2, S.pos.z - S.f.z * (.6 + o), v.x * .6 + (r() - .5) * 3, v.y * .6 + r() * 2.5, v.z * .6 + (r() - .5) * 3, .22 + r() * .3, .2 + r() * .3, (S.det ? 1.4 : 3.2) * fire, (S.det ? 2.6 : press ? .85 : 1.1) * fire, (S.det ? 3.6 : press ? .12 : .25) * fire, press ? .7 : .9, -2, -.4); }
+    if (S.boosting && !S.super && press) for (let i = per(isPlayer ? 7 : 4); i > 0; i--) { const o = r(), k = r(); this.snow.add(S.pos.x - S.f.x * (.7 + o), S.pos.y + .1 + r() * .16, S.pos.z - S.f.z * (.7 + o), v.x * .72 + (r() - .5) * 2.4, v.y * .7 + r() * 2.2, v.z * .72 + (r() - .5) * 2.4, .12 + r() * .24, .12 + r() * .24, 1.15, .34 + k * .3, .03 + k * .06, .8, -2, -.6); } // tongues of fire that keep their orange on white snow, where light alone only makes it whiter
+    if (S.mode === 'rail') for (let i = per(isPlayer ? 4 : 1); i > 0; i--) this.spark.add(S.pos.x, S.pos.y - .08, S.pos.z, v.x * .5 + (r() - .5) * 5, v.y * .5 + r() * 4, v.z * .5 + (r() - .5) * 5, .04 + r() * .06, .25 + r() * .4, 5, 2.4, .8, 1, 14, -.5);
     if (S.mode === 'crash' && S.pos.y < M.ground(S.pos.x, S.pos.z, {}).h + .5) this.puff(S.pos, isPlayer ? 2 : 1, 2 + sp * .1, .5, v);
   }
   update(dt, cam, env, S, time, playing) {
@@ -118,10 +121,18 @@ export class FX {
       if (p.k) { const own = p.k.hung, o = own ? S?.kegs?.k === p.k ? S.kegs.at[p.j] : p : A?.k === p.k ? A.at[p.j] : p, c = p.k.now ||= []; let q = c[p.j]; if (!q || !playing) q = c[p.j] = { x: p.x, y: p.y, z: p.z }; const f = own && o !== p ? 1 : 1 - Math.exp(-dt * (o === p ? 4 : S.mode === 'air' ? 16 : 9)); q.x += (o.x - q.x) * f; q.y += (o.y - q.y) * f; q.z += (o.z - q.z) * f; t0.set(q.x, q.y, q.z); big = own ? 1.6 : o === p ? 1.35 : 1.8; } else t0.set(p.x, p.y, p.z);
       t0.y += Math.sin(time * 3 + p.i) * .12; this.mx.compose(t0, this.py, t1.set(big, big, big)); this.pm.setMatrixAt(n++, this.mx);
     } if (n && this.keg < 0) { this.keg = .035; const i = Math.floor(this.r() * Math.min(n, 14)); this.pm.getMatrixAt(i, this.mx); t0.set(0, .98, 0).applyMatrix4(this.mx); this.spark.add(t0.x, t0.y, t0.z, (this.r() - .5) * 2.4, 1 + this.r() * 2, (this.r() - .5) * 2.4, .13 + this.r() * .1, .3, 6, 3.4, .9, 1, 5, -.4); } this.pm.count = n; this.pm.instanceMatrix.needsUpdate = true;
-    const air = playing && S && S.mode === 'air' && !S.oob; this.ring.visible = air && S.airT > .3 && S.ttl > .12; this.blob.visible = air || (this.alwaysBlob && playing && S && !S.oob);
-    if (this.ring.visible) { const g = M.ground(S.landX, S.landZ, gg); M.normalAt(S.landX, S.landZ, g.ramp, t1); this.ring.position.set(S.landX, g.h + .12, S.landZ); this.ring.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.ring.scale.setScalar(1 + S.ttl * .9); this.ring.material.opacity = clamp(1.25 - S.ttl * .4, .25, .85); this.ring.material.color.set(S.ttl < .5 ? '#ffe14d' : '#ff5a1f'); }
-    this.blob.scale.setScalar(air ? 1 : .55); if (this.blob.visible) { const g = M.ground(S.pos.x, S.pos.z, gg); M.normalAt(S.pos.x, S.pos.z, g.ramp, t1); this.blob.position.set(S.pos.x, g.h + .08, S.pos.z); this.blob.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.blob.material.opacity = .38 * clamp(1.2 - (S.pos.y - g.h) / 22, .25, 1); }
+    const air = playing && S && S.mode === 'air' && !S.oob, m = this.shade; m.visible = air && S.airT > .12 && S.ttl > .04; this.blob.visible = !!(this.alwaysBlob && playing && S && !S.oob && !m.visible);
+    if (m.visible) {
+      const g = M.ground(S.landX, S.landZ, gg); M.normalAt(S.landX, S.landZ, g.ramp, t1); m.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); m.position.set(S.landX, g.h + .1, S.landZ);
+      const far = cam.position.distanceTo(m.position); m.scale.setScalar(clamp(far * .18, 1.5, 13)); m.material.opacity = clamp((S.airT - .12) * 6) * clamp(1.05 - S.ttl * .12, .8, 1); // the rider hangs in front of it for the camera, so it keeps the size on the screen that shows on both sides of them. It closes in and darkens towards the landing
+    }
+    this.blob.scale.setScalar(.55); if (this.blob.visible) { const g = M.ground(S.pos.x, S.pos.z, gg); M.normalAt(S.pos.x, S.pos.z, g.ramp, t1); this.blob.position.set(S.pos.x, g.h + .08, S.pos.z); this.blob.quaternion.setFromUnitVectors(t0.set(0, 0, 1), t1); this.blob.material.opacity = .38 * clamp(1.2 - (S.pos.y - g.h) / 22, .25, 1); }
   }
+}
+/** A round shadow with a soft edge. */
+function shadeTexture() {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), g = x.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  for (const [t, a] of [[0, .74], [.4, .7], [.58, .56], [.76, .26], [.9, .07], [1, 0]]) g.addColorStop(t, `rgba(6,16,34,${a})`); x.fillStyle = g; x.fillRect(0, 0, N, N); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const WHITE = new THREE.Color(1, 1, 1), KEG_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(.2, 0, .3));
 /** The pickups: a little powder keg, glowing from inside, with a lit fuse. All its shading is painted on. */

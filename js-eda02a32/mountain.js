@@ -460,7 +460,7 @@ function build() {
       }
     }
     for (const r of ROUTES) for (const [s, d] of r.ob) { const z = zoneAt(s).id; addOb(s, routeP(r, s) + d, z === 'crown' ? .9 : .5, z === 'crown' ? 'rock' : 'tree', z === 'crown' ? .75 : .8, 6, true); }
-    gates.length = 0; if (course.solid) gates.push(...holes());
+    gates.length = 0; if (course.solid) gates.push(...holes()); if (course.holes) gates.push(...course.holes);
   // Embers: along rails, over ramps, and trails that show the line
     if (course.plain && !course.gaps) return;
     const add = (s, p, up) => { const w = toWorld(s, p, { x: 0, y: 0, z: 0 }); pickups.push({ s, p, x: w.x, y: terrain(s, p) + up, z: w.z }); };

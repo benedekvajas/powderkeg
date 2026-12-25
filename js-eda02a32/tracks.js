@@ -1,5 +1,7 @@
 // The item race tracks. Each one is its own course with its own look. Data only.
 import { S, K, R, PIT, DROP, SHELF, ISLE, BIG, ROLL, GULLY, PAD, BOX, sectionStart } from './mountain.js';
+import { HALOGEN } from './courses.js';
+export { HALOGEN };
 
 const row = s => BOX(s, -9, -3, 3, 9), wide = s => BOX(s, -13, -7, 7, 13);
 /** A fast rail that takes over where a high pass ends. */
@@ -101,7 +103,7 @@ export const TRACKS = [
   },
 ];
 for (const t of TRACKS) t.to = t.sections.slice(0, -1).reduce((a, s) => a + s.len, 0);
-export const trackOf = id => TRACKS.find(t => t.id === id) || RUNS.find(t => t.id === id) || (id === 'run-hill' ? HILL : undefined);
+export const trackOf = id => TRACKS.find(t => t.id === id) || RUNS.find(t => t.id === id) || (id === 'run-hill' ? HILL : id === HALOGEN.id ? HALOGEN : undefined);
 /** The race event for a track. */
 export const itemRace = t => ({ id: 'item-' + t.id, items: true, course: t.id, type: 'race', zone: t.zone.id, name: t.name, from: t.from, to: t.to, skill: .55, goals: [] });
 

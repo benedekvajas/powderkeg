@@ -35,6 +35,7 @@ export const TUNE = {
   stick: .06,
   turnSlow: 3.2, turnFast: 1.75, // how fast the board turns, rad/s at a standstill and at the soft cap
   hold: 28,                      // how hard an edge can push sideways before it slides, m/s2: speed squared over this is the tightest corner
+  fastRail: { rise: 44, pull: 26, top: 13 }, // the glowing rail after a high pass: this much more gravity above it on the way up and down, m/s2, up to this fall, m/s
   slash: 1.5,                    // stick back and to the side: this much more turning, but the board slides
   drift: 1.55, driftSlow: 2.4,   // drifting: how fast the way ahead turns, rad/s, at the soft cap and when slow
   driftNose: .62,                // how far the nose points into the corner meanwhile, rad
@@ -488,7 +489,7 @@ export class RiderSim {
     const hs = Math.hypot(v.x, v.z);
     if (hs > TUNE.softCap) { const k = 1 - this.over(hs) * .6 * dt / hs; v.x *= k; v.z *= k; }
     if (this.hop && hs > 1) { const k = Math.max(0, 1 - TUNE.free.hopDrag * TUNE.drag * hs * this.hop * dt); v.x *= k; v.z *= k; } // a hop is no way around what the snow costs
-    this.airTurn(dt, hs, I); const A = this.arc?.w && !this.arc.fixed ? this.arc : null; if (A) A.v.copy(v); this.airGuide(dt, hs); this.pipeGuide(dt, I); if (A) this.lead(A);
+    this.airTurn(dt, hs, I); const A = this.arc?.w && !this.arc.fixed ? this.arc : null; if (A) A.v.copy(v); this.airGuide(dt, hs); this.pipeGuide(dt, I); this.overGap(dt); if (A) this.lead(A);
     if (this.tick % 5 === 0) this.pred(); else this.ttl = Math.max(0, this.ttl - dt);
 
     this.signatureTrick(dt, I);
@@ -531,6 +532,12 @@ export class RiderSim {
       this.land(g1);
     }
     this.hitThings();
+  }
+  /** Whoever leaves the snow in front of a gap gets over it, also after a hit on the ramp or with a jump that came too early: the flight is stretched just as far as it takes. */
+  overGap(dt) {
+    if (!this.free || !M.course.gaps) return; const s = this.s, q = M.pits.find(q => s > q.s - 16 && s < q.s + q.len + 1); if (!q) return; const v = this.vel, h = M.headAt(s), x = Math.sin(h), z = -Math.cos(h); let on = v.x * x + v.z * z; if (on < 3) return;
+    if (on < 20) { const k = Math.min(20 - on, 30 * dt); v.x += x * k; v.z += z * k; on += k; }
+    const e = q.s + q.len + 2.5, T = Math.max(.1, (e - s) / on), need = (M.terrain(e, this.p) + .5 - this.pos.y) / T + TUNE.gAir * T / 2; if (v.y < need) v.y = Math.min(need, v.y + 50 * dt);
   }
   /** The player bends the flight: a little along with every spin, a lot while holding drift. Speed stays as it is, only the way changes. */
   airTurn(dt, hs, I) {
@@ -685,11 +692,12 @@ export class RiderSim {
   }
   /** A jump that is nearly right gets bent onto the rail: you choose to jump, the board finds the line. */
   railPull(dt) {
-    if (this.airT < .12) return; const q = this.nearRail(this.plain ? 8 : 2.6), big = q?.r.fast; if (!q || this.pos.y < r1.y - .1 || this.pos.y > r1.y + (big ? 14 : 5)) return;
-    const l = Math.hypot(r1.tx, r1.tz) || 1, nx = -r1.tz / l, nz = r1.tx / l, off = (this.pos.x - r1.x) * nx + (this.pos.z - r1.z) * nz, vl = this.vel.x * nx + this.vel.z * nz; if (Math.abs(vl) > (big ? 12 : 7) && vl * off > 0) return; if (big) { this.magnet = this.tick; // the rail after a high pass is hard to miss: line up first, then come down on it
-      const along = this.vel.x * r1.tx + this.vel.y * r1.ty + this.vel.z * r1.tz, want = r1.ty * along - clamp((this.pos.y - r1.y) * 1.7, .9, 11) * clamp(1.5 - Math.abs(off) / 1.6); this.vel.y += clamp(want - this.vel.y, -34 * dt, 46 * dt);
+    if (this.airT < .12) return; const q = this.nearRail(this.plain ? 8 : 2.6), big = q?.r.fast; if (!q || this.pos.y < r1.y - .1 || this.pos.y > r1.y + (big ? 24 : 5)) return;
+    const l = Math.hypot(r1.tx, r1.tz) || 1, nx = -r1.tz / l, nz = r1.tx / l, off = (this.pos.x - r1.x) * nx + (this.pos.z - r1.z) * nz, vl = this.vel.x * nx + this.vel.z * nz; if (Math.abs(vl) > (big ? 12 : 7) && vl * off > 0) return; if (big) { this.magnet = this.tick; // the rail after a high pass is hard to miss: the rider falls onto it faster than usual, and only waits above it while still beside the line
+      const F = TUNE.fastRail, h = this.pos.y - r1.y, along = this.vel.x * r1.tx + this.vel.y * r1.ty + this.vel.z * r1.tz, fall = this.vel.y - r1.ty * along, most = Math.abs(off) > 1 ? clamp(h * 2.5 - 1, 0, F.top) : F.top;
+      this.vel.y += fall > -most ? -Math.min((fall > 0 ? F.rise : F.pull) * dt, fall + most) : Math.min(60 * dt, -most - fall);
     }
-    const a = clamp(-off * 16 - vl * 7, big ? -34 : -20, big ? 34 : 20) * dt; this.vel.x += nx * a; this.vel.z += nz * a;
+    const a = clamp(-off * (big ? 30 : 16) - vl * (big ? 10 : 7), big ? -46 : -20, big ? 46 : 20) * dt; this.vel.x += nx * a; this.vel.z += nz * a;
     (this.railDir ||= new Vector3()).set(r1.tx, r1.ty, r1.tz); this.overRail = !this.plain && Math.abs(off) < 1.5 && this.pos.y < r1.y + 3; // the angle of the board is the rider's to choose now
   }
   /** Coming down on a rail from a jump. */
@@ -733,7 +741,7 @@ export class RiderSim {
     }
     this.railA = damp(this.railA, this.railStyle === 'Boardslide' ? this.railTurn * Math.PI / 2 : this.railStyle === 'Bluntslide' ? -this.railTurn * Math.PI / 2 : 0, 11, dt);
     this.railPts += dt * (this.railMem.done.has(this.railStyle) ? 90 : this.railStyle === '50-50' ? 300 : 430);
-    this.pos.set(r1.x, r1.y + .12, r1.z);
+    this.pos.set(r1.x, r1.y + .045, r1.z);
     const t = v1.set(r1.tx, r1.ty, r1.tz); this.vel.copy(t).multiplyScalar(this.railV);
     this.f.copy(t); this.n.set(0, 1, 0).addScaledVector(t, -t.y).normalize();
     basis(this.n, t, q2); q1.setFromAxisAngle(UP, -this.railA); q2.multiply(q1); this.q.slerp(q2, 1 - Math.exp(-14 * dt));
@@ -811,7 +819,7 @@ export class RiderSim {
     for (let t = dt; t < (this.free ? 1 : .55); t += dt) {
       const x = P.x + v.x * t, y = P.y + 1.1 + v.y * t - TUNE.gAir * .5 * t * t, z = P.z + v.z * t; if (!ball(x, y, z, .95)) continue;
       const k = .9 / fast, ax = v.x * k, ay = v.y * k, az = v.z * k;
-      const roof = this.free && M.sectionAt(this.s + 40).tunnel; // a tunnel has no way over the top
+      const roof = this.free && (M.sectionAt(this.s + 40).tunnel || M.course.holes?.some(g => g.s - this.s < 170 && this.s < g.to)); // a tunnel or a house has no way over the top
       for (let off = .5; off < (this.free ? 34 : 7); off += .5) for (const way of [-1, 1]) {
         if (way > 0 && (roof || off > 7)) continue; const h = y + off * way; if (h - 1.1 < M.ground(x, z, g1).h + 1) continue;
         if (ball(x, h, z, .95) || ball(x + ax, h + ay, z + az, .95) || ball(x - ax, h - ay, z - az, .95)) continue;
@@ -865,11 +873,21 @@ export class RiderSim {
       }
       if (side < 0 && a > W + 2.6 && this.pos.y < M.baseY(this.s) - Math.min(5, M.deckAt(this.s) * .6)) { this.fall('Over the edge'); return; }
     }
-    if (M.gates.length || M.course.solid) this.keepIn(side, a);
+    if (M.gates.length || M.course.solid || M.course.kerb) this.keepIn(side, a); if (M.course.kerb) this.onRoof(side, a, W);
     const q = M.pitAt(this.s);
     if (q) { const lip = lerp(M.baseY(q.s), M.baseY(q.s + q.len), clamp((this.s - q.s) / q.len)); if (this.pos.y < lip - 5) { this.fall('Fell in the gap'); return; } }
     if (side < 0 && a > W + 9 && this.pos.y < M.baseY(this.s) - 7) { this.fall('Off the mountain'); return; }
     if (a > W + 34 || this.pos.y < M.terrain(this.s, this.p) - 14) this.fall('Out of bounds');
+  }
+  /** The snow kerb along a roof leads a rider who comes too wide back along the edge, also where a wide place narrows into a roof. In the air only corners hold somebody, because there the roof turns away below: on a straight roof a jump can go over the edge. */
+  onRoof(side, a, W) {
+    if (M.sideAt(this.s + 55, this.p > 0) < .3) { const w = M.widthAt(this.s + 55) + 4; if (side >= .3 || w < W) W = Math.min(W, w); } else if (side >= .3) return; if (a < W - 8) return;
+    if (this.mode === 'ground') this.kerb(W + .8 - a); else if (this.mode === 'air' && [-60, 0, 45].some(d => M.sectionAt(this.s + d).bend)) this.kerb(W + 1 - a, true);
+  }
+  /** room: metres left to the top of the kerb. */
+  kerb(room, up) {
+    const v = this.vel, h = M.headAt(this.s), sg = Math.sign(this.p), ox = Math.cos(h) * sg, oz = Math.sin(h) * sg, k = v.x * ox + v.z * oz - clamp(room * 4, -13, 60); if (k <= 0) return;
+    v.x -= ox * k; v.z -= oz * k; if (up) return; v4.copy(v).addScaledVector(this.n, -v.dot(this.n)); if (v4.lengthSq() > 1) this.f.copy(v4).normalize();
   }
   /** Where the track goes through a hole, nobody flies over it or past it, and a bank leads back to the piste before the trees begin. An open edge stays open. */
   keepIn(side, a) {

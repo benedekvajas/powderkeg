@@ -121,7 +121,7 @@ export function read(I) {
   I.shove ||= shove && !shoveL; shoveL = shove; I.fire ||= fire && !fireL; fireL = fire; I.reset ||= reset && !resetL; resetL = reset;
 }
 /** Buttons still held when play resumes must not count as fresh presses. */
-export const settle = () => { shoveL = resetL = fireL = true; };
+export const settle = () => { shoveL = resetL = fireL = true; last = pad()?.buttons.map(b => b.pressed || b.value > .5) || []; };
 /** Pressing the right stick in looks back, unless it is also being pushed: then it is a grab. */
 export const lookBack = main => { if (on(...keys.look)) return true; const g = pad(); if (main && g?.buttons[pads.fire]?.pressed) return true; return !!g?.buttons[pads.look]?.pressed && (pads.look !== 11 || Math.hypot(g.axes[2] || 0, g.axes[3] || 0) < .34); };
 export function rumble(strong, weak, ms) { if (!tune.rumble) return; try { pad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong * tune.rumble, weakMagnitude: weak * tune.rumble }); } catch { /* optional */ } }

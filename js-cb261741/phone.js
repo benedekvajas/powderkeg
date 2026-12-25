@@ -53,7 +53,7 @@ export class Ready {
   }
   get sound() { return this.g.audio.ctx?.state === 'running'; }
   open() { if (!this.first) this.touched = false; this.up = true; this.el.hidden = false; this.key = ''; this.t = 0; }
-  close() { this.up = false; this.first = false; this.el.hidden = true; this.C.save.opt.padok = this.dark.length ? 0 : 1; this.C.store(); this.In.settle(); stayAwake(true); }
+  close() { this.up = false; this.first = false; this.el.hidden = true; this.C.save.opt.padok = this.dark.length ? 0 : 1; this.C.store(); this.In.settle(); this.g.ui.wake(); stayAwake(true); }
   /** The shoulder buttons that have not been heard yet. After they all worked once, they are not asked for again. */
   get dark() { return this.C.save.opt.padok ? [] : SHOULDERS.filter(([i]) => !this.seen.has(i)); }
   /** Every frame. True while this is what the player should look at. */
@@ -69,9 +69,11 @@ export class Ready {
     const ok = !place && hit(0), back = !place && hit(1); this.was = a.buttons; const dark = this.dark;
     if (this.asked) { if (ok) this.press('swap'); else if (back) this.press('again'); if (!dark.length) this.asked = false; }
     else if (a.pad && ok) this.press('on'); else if (a.pad && (this.sound || !this.first) && !dark.length && !place) { if ((this.t += dt) > .8) this.close(); } else this.t = 0;
-    const key = [this.sound, this.touched, a.pad, place, dark.length, this.asked, this.first].join('|'); if (this.up && key !== this.key) { this.key = key; this.draw(a.pad, dark, place); }
+    const key = [this.sound, this.touched, a.pad, place, dark.length, this.asked, this.first].join('|'); if (this.up && key !== this.key) { this.key = key; this.draw(a.pad, dark, place); this.fit(); }
     const s = this.up && this.el.querySelector('.sees'), t = s && this.report; if (s && s.textContent !== t) s.textContent = t; return true;
   }
+  /** Low browser windows: everything a little smaller instead of cut off. */
+  fit() { const s = this.el.firstElementChild, c = getComputedStyle(this.el), room = this.el.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom), h = s.offsetHeight + 24; s.style.zoom = h > room ? Math.max(.6, room / h) : 1; }
   /** One line for a screenshot: what this phone tells the game. */
   get report() { const v = navigator.userAgent.match(/Version\/([\d.]+)/)?.[1]; return `What the game sees: ${this.In.sees()}. ${phone.app ? 'Home Screen app' : v && phone.ios ? 'Safari ' + v : 'Browser'}, screen ${this.touched ? 'touched' : 'not touched yet'}.`; }
   draw(pad, dark, place) {

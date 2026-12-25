@@ -51,9 +51,11 @@ addEventListener('keyup', e => HELD.delete(e.code)); addEventListener('blur', ()
 function pair(minus, plus) { let r = 0; for (const k of HELD) if (minus.includes(k)) r = -1; else if (plus.includes(k)) r = 1; return r; }
 
 let last = []; let axis = 0;
+// A Home Screen app on an iPhone: asking for controllers before the page was tapped may leave it without one for good, so the first question waits for a tap
+let asking = navigator.standalone !== true; if (!asking) addEventListener('click', () => { asking = true; }, true);
 let mine = -1, crossed = '', refused = false;
 /** Every controller the browser shows to this page. */
-function all() { try { refused = !navigator.getGamepads; return [...(navigator.getGamepads?.() || [])].filter(x => x && x.connected); } catch { refused = true; return []; } } // some host pages forbid it
+function all() { if (!asking) return []; try { refused = !navigator.getGamepads; return [...(navigator.getGamepads?.() || [])].filter(x => x && x.connected); } catch { refused = true; return []; } } // some host pages forbid it
 /** The controller in use. With more than one connected it is the one that had a button pressed last. */
 function pad() {
   const L = all(); if (L.length > 1) mine = (L.find(g => g.index !== mine && g.buttons.some(b => b.pressed) && !L.some(o => o.index === mine && o.buttons.some(b => b.pressed))) || { index: mine }).index;

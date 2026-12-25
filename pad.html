@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Powderkeg controller test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+body { margin: 0; padding: 24px; background: #0b0e1a; color: #f4f9fb; font: 18px/1.45 system-ui, sans-serif; }
+h1 { font-size: 26px; margin: 0 0 6px; } p { margin: 0 0 14px; } #big { font-size: 24px; font-weight: 700; color: #ffc21a; } #big.ok { color: #19f0c8; }
+pre { white-space: pre-wrap; background: #151a2e; padding: 14px; font: 15px/1.5 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>Controller test</h1>
+<p>1. Tap this page once. 2. Press buttons on the controller. Nothing of the game runs here, only this check.</p>
+<p id="big">No controller yet</p>
+<pre id="now"></pre>
+<pre id="log"></pre>
+<script>
+const $ = i => document.getElementById(i), t0 = performance.now(), lines = [];
+let taps = 0, seen = new Set(), was = '';
+const log = t => { lines.unshift(((performance.now() - t0) / 1000).toFixed(1) + ' s  ' + t); lines.length = Math.min(lines.length, 14); $('log').textContent = lines.join('\n'); };
+addEventListener('click', () => { taps++; log('tap'); });
+for (const e of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(e, x => log(e + ': ' + x.gamepad.id));
+document.addEventListener('visibilitychange', () => log(document.hidden ? 'page hidden' : 'page visible'));
+addEventListener('error', e => log('error: ' + e.message));
+function look() {
+  let list = [], problem = '';
+  try { if (!navigator.getGamepads) problem = 'this browser has no controller support here'; else list = [...navigator.getGamepads()]; } catch (e) { problem = e.name + ': ' + e.message; }
+  const pads = list.filter(Boolean), out = [];
+  for (const g of pads) { const down = [...g.buttons].map((b, i) => b.pressed || b.value > .1 ? i : -1).filter(i => i >= 0); down.forEach(i => seen.add(i)); out.push(`${g.index}: ${g.id || '(no name)'}\n   layout "${g.mapping}", connected ${g.connected}, ${g.buttons.length} buttons\n   pressed: ${down.join(' ') || '-'}\n   sticks: ${[...g.axes].map(v => v.toFixed(2)).join('  ')}`); }
+  const app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+  $('now').textContent = (problem || out.join('\n') || `list of ${list.length}, all empty`) + `\n\nbuttons seen so far: ${[...seen].sort((a, b) => a - b).join(' ') || '-'}\ntaps: ${taps}, focus: ${document.hasFocus()}, ${app ? 'Home Screen app' : 'browser'}${window.top === window ? '' : ', inside another page'}\n${navigator.userAgent}`;
+  const state = problem ? 'Blocked' : pads.length ? 'The controller arrives' : 'No controller yet'; if (state !== was) { was = state; log(state); $('big').textContent = state; $('big').className = pads.length ? 'ok' : ''; }
+  requestAnimationFrame(look);
+}
+look();
+</script>
+</body>
+</html>

@@ -51,7 +51,25 @@ addEventListener('keyup', e => HELD.delete(e.code)); addEventListener('blur', ()
 function pair(minus, plus) { let r = 0; for (const k of HELD) if (minus.includes(k)) r = -1; else if (plus.includes(k)) r = 1; return r; }
 
 let last = []; let axis = 0;
-function pad() { let g = null; try { g = [...(navigator.getGamepads?.() || [])].find(x => x && x.connected); } catch { /* blocked by the host page */ } return g; }
+let mine = -1, crossed = '', refused = false;
+/** Every controller the browser shows to this page. */
+function all() { try { refused = !navigator.getGamepads; return [...(navigator.getGamepads?.() || [])].filter(x => x && x.connected); } catch { refused = true; return []; } } // some host pages forbid it
+/** The controller in use. With more than one connected it is the one that had a button pressed last. */
+function pad() {
+  const L = all(); if (L.length > 1) mine = (L.find(g => g.index !== mine && g.buttons.some(b => b.pressed) && !L.some(o => o.index === mine && o.buttons.some(b => b.pressed))) || { index: mine }).index;
+  const g = L.find(g => g.index === mine) || L[0] || null; return g && g.id === crossed ? { id: g.id, mapping: g.mapping, index: g.index, axes: g.axes, vibrationActuator: g.vibrationActuator, buttons: [...g.buttons].map((b, i, B) => i < 4 ? B[i ^ 1] : b) } : g;
+}
+/** iPhones report a Nintendo style controller by the letters on it instead of by place, so the right button can arrive as the lowest one. */
+export const lettered = () => /pro controller|joy-?con|nintendo|switch/i.test(pad()?.id || '');
+/** Changes the four round buttons of this controller over, in pairs. */
+export function crossOver() { const g = pad(); if (g) crossed = crossed === g.id ? '' : g.id; }
+/** True when the page around the game keeps controllers from it. */
+export const barred = () => { all(); return refused; };
+/** What the browser tells about controllers, in words, so that a problem can be seen instead of guessed. */
+export function sees() {
+  const L = all(); if (refused) return 'this browser does not let the page use controllers'; if (!L.length) return 'no controller';
+  return L.map(g => { const down = [...g.buttons].map((b, i) => b.pressed || b.value > .3 ? i : -1).filter(i => i >= 0); return `${g.id || 'a controller without a name'}, ${g.mapping || 'unknown'} layout, ${g.buttons.length} buttons${down.length ? `, pressed: ${down.join(' ')}` : ''}`; }).join(' + ');
+}
 /** Menu navigation from the gamepad; call once per frame. */
 export function pollMenu() {
   const g = pad(); if (!g) return; const b = g.buttons.map(x => x.pressed || x.value > .5), hit = i => b[i] && !last[i], ay = g.axes[1] || 0, ax = g.axes[0] || 0;
@@ -65,7 +83,7 @@ function notePad(g) { if (g.buttons.some(b => b.pressed) || Math.max(Math.hypot(
 /** What arrives right now, for the check on the controls screen. */
 export function arriving() {
   const g = pad();
-  return { keys: [...HELD].map(k => k.replace(/^Key|^Digit/, '').replace(/^Arrow(?=.)/, 'Arrow ').replace(/^(Shift|Control|Alt)(Left|Right)$/, '$1')), pad: g && (g.id.replace(/\s*\(.*$/, '').trim() || 'Controller'), buttons: g ? g.buttons.map((b, i) => b.pressed || b.value > .3 ? i : -1).filter(i => i >= 0) : [], x: g?.axes[0] || 0, y: g?.axes[1] || 0, rx: g?.axes[2] || 0, ry: g?.axes[3] || 0 };
+  return { keys: [...HELD].map(k => k.replace(/^Key|^Digit/, '').replace(/^Arrow(?=.)/, 'Arrow ').replace(/^(Shift|Control|Alt)(Left|Right)$/, '$1')), pad: g && (g.id.replace(/\s*\(.*$/, '').replace(/\s+(Extended )?Gamepad$/, '').trim() || 'Controller'), buttons: g ? g.buttons.map((b, i) => b.pressed || b.value > .3 ? i : -1).filter(i => i >= 0) : [], x: g?.axes[0] || 0, y: g?.axes[1] || 0, rx: g?.axes[2] || 0, ry: g?.axes[3] || 0 };
 }
 let shoveL = false, resetL = false, fireL = false;
 /** One axis of the left stick: a dead zone in the middle, then the chosen response. */

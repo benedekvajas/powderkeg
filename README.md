@@ -2,7 +2,7 @@
 
 A snowboarding game that runs in the browser. One huge mountain and a neon city at night, tricks that light the Fuse, races against five rivals, five game modes, and an item race for up to six friends.
 
-**The Keg Run** is the main mode, alone or with friends: three races, six riders, five abilities. Tricks fill the Fuse. One press of boost burns one of its three parts in one hard push, an ability costs one or two, and everything needs a moment before you can use it again.
+**The Keg Run** is the main mode, alone or with friends: three races, six riders, five abilities. Tricks fill the Fuse. A full Fuse is one boost: all of it burns in one huge push. An ability costs one or two of its three parts and then needs a moment before you can use it again.
 
 After an update, press Ctrl+F5 once. Players with different versions cannot meet in a room.
 

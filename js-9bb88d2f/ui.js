@@ -72,6 +72,8 @@ export class UI {
     if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); g.audio.fx('move'); } else if (k === 'up' || k === 'down') for (const e of [ui, ui.firstElementChild]) e?.scrollBy({ top: (k === 'up' ? -.5 : .5) * phone.H, behavior: 'smooth' }); // no button that way: there may be more to read
   }
   show(name, html, back = null, focus) { $('#lost').className = $('#intro').className = ''; this.screen = name; this.back = back; ui.innerHTML = html; ui.scrollTop = 0; const f = focus ? ui.querySelector(focus) : ui.querySelector('[autofocus]') || ui.querySelector('button:not(:disabled):not(.leave)'); if ($('#ask').hidden) f?.focus({ preventScroll: true }); $('#hud').hidden = name !== '' && name !== 'pause'; ui.querySelectorAll('.menu button').forEach((b, i) => b.style.setProperty('--i', i)); this.rope(); }
+  /** A tap on the screen takes the highlight away. Give it back, or the next press on the controller would seem to do nothing. */
+  wake() { if (this.screen && !ui.contains(document.activeElement)) (ui.querySelector('[autofocus]') || ui.querySelector('button:not(:disabled):not(.leave)'))?.focus({ preventScroll: true }); }
   /** The fuse along the left burns down to whatever is highlighted. */
   rope() {
     const e = $('#rope'), on = /^(title|free|options|pause|giveUp|graduate)$/.test(this.screen) && phone.W > 820; if (e.hidden === on) e.hidden = !on; if (!on) return; const H = phone.H;

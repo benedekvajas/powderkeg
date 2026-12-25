@@ -6,7 +6,7 @@ A snowboarding game that runs in the browser. One huge mountain and a neon city 
 
 After an update, press Ctrl+F5 once. Players with different versions cannot meet in a room.
 
-The city is built by the C++ program in `js/cityCode.js` (compiled to WebAssembly) when you first go there.
+The city is built by the C++ program in `cityCode.js` (compiled to WebAssembly) when you first go there.
 
 Works best in a current Chrome, Edge or Firefox with a graphics card. Keyboard, or a PlayStation or Xbox controller.
 
@@ -34,7 +34,7 @@ Choose **Item race**, then **Race friends**, and send the invitation link or the
 
 - Browsers connect directly to each other. Free public servers (Nostr relays) only introduce the players, and see neither names nor the race.
 - Players in the same room can see each other's internet address, as in any direct connection.
-- Some networks block direct connections. Then a free public message server (`broker.emqx.io`) passes everything on, encrypted with a key made from the room code. That adds about 0.2 seconds of delay. It is a test server without guarantees; `js/relay.js` is the place to put another one.
+- Some networks block direct connections. Then a free public message server (`broker.emqx.io`) passes everything on, encrypted with a key made from the room code. That adds about 0.2 seconds of delay. It is a test server without guarantees; `relay.js` is the place to put another one.
 
 ## Saves
 

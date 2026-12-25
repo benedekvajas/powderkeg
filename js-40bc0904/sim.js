@@ -6,6 +6,8 @@ import { touch } from './city.js';
 import { ball, walls } from './solid.js';
 import { kegsAt } from './kegs.js';
 
+/** The value at x of a line through points [x, y]. */
+const along = (L, x) => { let i = 1; while (i < L.length - 1 && x > L[i][0]) i++; const [a, b] = L[i - 1], [c, d] = L[i]; return lerp(b, d, clamp((x - a) / (c - a))); };
 export const TUNE = {
   gGround: 18, gAir: 18,
   drag: .0047, tuckDrag: .0037, roll: .45, brake: 15,
@@ -22,8 +24,8 @@ export const TUNE = {
   airAssist: .55,              // how strongly long airs bend back over the course, rad/s, with full steering help
   airSteer: 8, airSteerFull: 17, // steering in the air, sideways m/s2: along with a spin, and holding drift, which steers without spinning
   // The Keg Run has no drift: the stick alone turns harder on the snow and bends the flight more in the air. A nudge in the air only steers, holding it on also spins
-  free: { max: 64, lift: 19, /* nobody goes faster than this, or leaves the snow upwards faster than that, whatever is pushing: any faster and the track is a blur to fly over */ turn: 2, turnSlow: .9, slow: [12, 36], /* the stick turns the board this much harder than in the other modes, less when riding slowly: from the first to the second m/s it grows */ hold: 2.4, tuck: .6, air: 28, carry: 1.2, /* off plain snow a turn goes on in the air: this much more steering right after the jump, gone after half a second */ airSpin: .25, spinAfter: .18, spinAt: .85, lead: .4, /* the nose points this far into a turn in the air, rad */
-    top: 1.08, /* everybody rides this much faster than in the other modes */ fill: .7, /* and tricks fill this much of the Fuse */
+  free: { max: 64, lift: 19, /* nobody goes faster than this, or leaves the snow upwards faster than that, whatever is pushing: any faster and the track is a blur to fly over */ turns: [[0, 1.9], [12, 2.1], [25, 2.3], [35, 2], [50, 1.6], [64, 1.4]], /* full stick turns the board this fast, rad/s at m/s */ answer: 10, set: .06, /* how quickly the edge takes hold, and how far the nose jumps with it. A boost turns harder: */ hot: { turn: 2, slow: .9, at: [12, 36], answer: 16, set: .12 }, hold: 2.4, tuck: .6, air: 28, carry: .8, /* off plain snow a turn goes on in the air: this much more steering right after the jump, gone after half a second */ airSpin: .25, spinAfter: .18, spinAt: .85, lead: .4, /* the nose points this far into a turn in the air, rad */
+    top: 1.19, /* everybody rides this much faster than in the other modes */ fill: .7, /* and tricks fill this much of the Fuse */
     pop: [5.6, 6.4], load: 2.7, /* jumps off plain snow: m/s up for a tap, how much more for a full load, and how fast it loads. Ramps throw high enough by themselves */
     reach: 3.2, high: .16,
     rep: .72, repMin: .12, mult: 3,
@@ -33,6 +35,7 @@ export const TUNE = {
   stick: .06,
   turnSlow: 3.2, turnFast: 1.75, // how fast the board turns, rad/s at a standstill and at the soft cap
   hold: 28,                      // how hard an edge can push sideways before it slides, m/s2: speed squared over this is the tightest corner
+  fastRail: { rise: 44, pull: 26, top: 13 }, // the glowing rail after a high pass: this much more gravity above it on the way up and down, m/s2, up to this fall, m/s
   slash: 1.5,                    // stick back and to the side: this much more turning, but the board slides
   drift: 1.55, driftSlow: 2.4,   // drifting: how fast the way ahead turns, rad/s, at the soft cap and when slow
   driftNose: .62,                // how far the nose points into the corner meanwhile, rad
@@ -111,7 +114,7 @@ export class RiderSim {
     this.charge = 0; this.windS = 0; this.windF = 0; this.airT = 0; this.ttl = 0; this.tick = 0; this.furthest = s; this.idle = 0;
     this.wSpin = 0; this.wFlip = 0; this.lean = 0; this.rail = null; this.railCd = 0; this.railCd2 = 0; this.bal = 0; this.balV = 0; this.balT = 0; this.bumped = null; this.crashT = 0;
     this.combo = { items: [], base: 0, t: 0 }; this.grabNow = 0; this.boosting = false; this.press = 0; this.pressT = 0; this.pressPts = 0;
-    this.super = null; this.canPress = true; this.hang = null; this.clearAir(); this.route = null; this.strip = 0; this.oob = 0; this.slide = 0; this.carve = 0; this.drift = 0; this.driftT = 0; this.deep = 0; this.dry = false; this.heldDrift = this.heldFlick = false; this.next = null; this.spinT = 0; this.reverted = true; this.passing = null; this.edgeT = 0; this.edgeSide = 0; this.overRail = false; this.crossing = false; this.inPipe = 0; this.shoveCd = 0; this.shoveT = 0; this.immune = 1.2; this.landT = 9; this.reps = this.reps || {};
+    this.super = null; this.hot = 0; this.canPress = true; this.hang = null; this.clearAir(); this.route = null; this.strip = 0; this.oob = 0; this.slide = 0; this.carve = 0; this.drift = 0; this.driftT = 0; this.deep = 0; this.dry = false; this.heldDrift = this.heldFlick = false; this.next = null; this.spinT = 0; this.reverted = true; this.passing = null; this.edgeT = 0; this.edgeSide = 0; this.overRail = false; this.crossing = false; this.inPipe = 0; this.shoveCd = 0; this.shoveT = 0; this.immune = 1.2; this.landT = 9; this.reps = this.reps || {};
   }
   /** Off to another place on the course, for a mode that starts over. */
   loopTo(s, p, speed) { const c = this.combo; this.reset(s, p, speed); this.combo = c; this.reps = {}; this.taken.clear(); this.passed.clear(); }
@@ -216,10 +219,11 @@ export class RiderSim {
     let sp = v.length();
     const T = TUNE, ice = this.slick > 0 ? 1 : M.iceAt(this.s), wall = 1 - n.y, pipe = M.pipeAt(this.s), head = M.headAt(this.s), burst = this.rule === 'burst';
     // Steering turns the board about the snow normal
-    const hold = I.jump && !this.free ? .5 : 1, brake = I.jump ? 0 : Math.max(0, -I.pitch), tuck = I.jump ? .5 : Math.max(0, I.pitch), stiff = this.free && I.jump ? 0 : tuck, F = T.free, quick = clamp((sp - F.slow[0]) / (F.slow[1] - F.slow[0])); // stiff: how much crouching costs in turning. In the Keg Run loading a jump costs none
-    const lean0 = this.lean; this.lean = damp(this.lean, I.steer * hold, 16, dt);
+    const hold = I.jump && !this.free ? .5 : 1, brake = I.jump ? 0 : Math.max(0, -I.pitch), tuck = I.jump ? .5 : Math.max(0, I.pitch), stiff = this.free && I.jump ? 0 : tuck, F = T.free, hot = this.hot = this.free ? damp(this.hot, this.jet > 0 ? 1 : 0, 5, dt) : 1, quick = clamp((sp - F.hot.at[0]) / (F.hot.at[1] - F.hot.at[0])); // stiff: how much crouching costs in turning. In the Keg Run loading a jump costs none
+    const lean0 = this.lean; this.lean = damp(this.lean, I.steer * hold, Math.abs(I.steer) > Math.abs(lean0) || I.steer * lean0 < 0 ? lerp(F.answer, F.hot.answer, hot) : 16, dt); // letting go straightens up at once
     const across = wrapPi(this.yaw - head), slashing = brake * Math.min(1, Math.abs(this.lean) * 1.6);
-    let rate = lerp(T.turnSlow, T.turnFast, clamp(sp / 42)) * (.86 + st.edge * .034) * (1 - ice * .15) * (this.free ? lerp(F.turnSlow, F.turn, quick) * (1 - stiff * .45 * F.tuck) : 1 - tuck * .45);
+    const wild = lerp(T.turnSlow, T.turnFast, clamp(sp / 42));
+    let rate = (this.free ? lerp(along(F.turns, sp), wild * lerp(F.hot.slow, F.hot.turn, quick), hot) : wild) * (.86 + st.edge * .034) * (1 - ice * .15) * (this.free ? 1 - stiff * .45 * F.tuck : 1 - tuck * .45);
     if (this.slick > 0) rate *= .3;
     rate *= lerp(1 - .72 * this.slide, T.slash, slashing); // an edge that slides stops turning the board, unless the rider wants it to
     // A drift swings the whole ride round, however fast: the nose points into the corner and the way ahead follows it
@@ -235,7 +239,7 @@ export class RiderSim {
     if (sp > 9 && across * turn > 0 && pipe < .5) turn *= clamp((2 - Math.abs(across)) / .5);
     if (this.help > 0 && Math.abs(I.steer) < .1 && wall < .25 && sp > 6) turn += this.help * clamp(wrapPi(head - this.yaw), -.6, .6) * .55;
     // Setting the edge swings the nose at once, so the first tenth of a second already does something
-    const set = this.lean - lean0; if (set * I.steer > 0) turn += set / dt * .12 * (this.free ? lerp(.5, 1, quick) : 1);
+    const set = this.lean - lean0; if (set * I.steer > 0) turn += set / dt * (this.free ? lerp(F.set, F.hot.set * lerp(.5, 1, quick), hot) : .12);
     if (this.drift > .01) {
       const way = v2.copy(v).addScaledVector(n, -v.dot(n)).normalize(), off = wrapPi(Math.atan2(way.x, -way.z) - head), ahead = -Math.atan2(n.dot(v3.crossVectors(way, f)), way.dot(f));
       let swing = into * lerp(T.driftSlow, T.drift, clamp(sp / 42)) * (.9 + st.edge * .02) * (1 - ice * .2) * (burst ? T.burstDrift : 1);
@@ -682,11 +686,12 @@ export class RiderSim {
   }
   /** A jump that is nearly right gets bent onto the rail: you choose to jump, the board finds the line. */
   railPull(dt) {
-    if (this.airT < .12) return; const q = this.nearRail(this.plain ? 8 : 2.6), big = q?.r.fast; if (!q || this.pos.y < r1.y - .1 || this.pos.y > r1.y + (big ? 14 : 5)) return;
-    const l = Math.hypot(r1.tx, r1.tz) || 1, nx = -r1.tz / l, nz = r1.tx / l, off = (this.pos.x - r1.x) * nx + (this.pos.z - r1.z) * nz, vl = this.vel.x * nx + this.vel.z * nz; if (Math.abs(vl) > (big ? 12 : 7) && vl * off > 0) return; if (big) { this.magnet = this.tick; // the rail after a high pass is hard to miss: line up first, then come down on it
-      const along = this.vel.x * r1.tx + this.vel.y * r1.ty + this.vel.z * r1.tz, want = r1.ty * along - clamp((this.pos.y - r1.y) * 1.7, .9, 11) * clamp(1.5 - Math.abs(off) / 1.6); this.vel.y += clamp(want - this.vel.y, -34 * dt, 46 * dt);
+    if (this.airT < .12) return; const q = this.nearRail(this.plain ? 8 : 2.6), big = q?.r.fast; if (!q || this.pos.y < r1.y - .1 || this.pos.y > r1.y + (big ? 24 : 5)) return;
+    const l = Math.hypot(r1.tx, r1.tz) || 1, nx = -r1.tz / l, nz = r1.tx / l, off = (this.pos.x - r1.x) * nx + (this.pos.z - r1.z) * nz, vl = this.vel.x * nx + this.vel.z * nz; if (Math.abs(vl) > (big ? 12 : 7) && vl * off > 0) return; if (big) { this.magnet = this.tick; // the rail after a high pass is hard to miss: the rider falls onto it faster than usual, and only waits above it while still beside the line
+      const F = TUNE.fastRail, h = this.pos.y - r1.y, along = this.vel.x * r1.tx + this.vel.y * r1.ty + this.vel.z * r1.tz, fall = this.vel.y - r1.ty * along, most = Math.abs(off) > 1 ? clamp(h * 2.5 - 1, 0, F.top) : F.top;
+      this.vel.y += fall > -most ? -Math.min((fall > 0 ? F.rise : F.pull) * dt, fall + most) : Math.min(60 * dt, -most - fall);
     }
-    const a = clamp(-off * 16 - vl * 7, big ? -34 : -20, big ? 34 : 20) * dt; this.vel.x += nx * a; this.vel.z += nz * a;
+    const a = clamp(-off * (big ? 30 : 16) - vl * (big ? 10 : 7), big ? -46 : -20, big ? 46 : 20) * dt; this.vel.x += nx * a; this.vel.z += nz * a;
     (this.railDir ||= new Vector3()).set(r1.tx, r1.ty, r1.tz); this.overRail = !this.plain && Math.abs(off) < 1.5 && this.pos.y < r1.y + 3; // the angle of the board is the rider's to choose now
   }
   /** Coming down on a rail from a jump. */
@@ -730,7 +735,7 @@ export class RiderSim {
     }
     this.railA = damp(this.railA, this.railStyle === 'Boardslide' ? this.railTurn * Math.PI / 2 : this.railStyle === 'Bluntslide' ? -this.railTurn * Math.PI / 2 : 0, 11, dt);
     this.railPts += dt * (this.railMem.done.has(this.railStyle) ? 90 : this.railStyle === '50-50' ? 300 : 430);
-    this.pos.set(r1.x, r1.y + .12, r1.z);
+    this.pos.set(r1.x, r1.y + .045, r1.z);
     const t = v1.set(r1.tx, r1.ty, r1.tz); this.vel.copy(t).multiplyScalar(this.railV);
     this.f.copy(t); this.n.set(0, 1, 0).addScaledVector(t, -t.y).normalize();
     basis(this.n, t, q2); q1.setFromAxisAngle(UP, -this.railA); q2.multiply(q1); this.q.slerp(q2, 1 - Math.exp(-14 * dt));

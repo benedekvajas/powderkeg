@@ -332,3 +332,7 @@ body:has(#ui .over) :is(#threat, #call) { visibility: hidden; }
 /* On a phone the page is a scaled box, and Safari then puts sticky rows at the wrong height, over the table above them: the button row simply comes last */
 .phone .page .row { position: static; }
 #call small .key { text-shadow: none; -webkit-text-stroke: 0; }
+/* Which map something is ridden on */
+.maptag { display: inline-flex; align-items: center; gap: 7px; font-style: normal; font-weight: 600; font-size: 19px; line-height: 1.25; color: #9fe9ff; } .maptag svg { width: 19px; height: 19px; flex: none; fill: currentColor; } .maptag.big { font-size: 28px; font-weight: 700; } .maptag.big svg { width: 28px; height: 28px; }
+.mode .maptag { grid-column: 2; margin: 2px 0 3px; } .mode:is(:focus, :hover) .maptag { color: var(--ink); } .lab .menu em { font-style: normal; font-weight: 700; color: #9fe9ff; } .lab .menu button:is(:focus, :hover) em { color: inherit; } .over .maptag { margin: 4px 0 12px; } .res .where .maptag { font-size: 22px; }
+.mode:has(.maptag) i:first-child { grid-row: 1 / 5; }

@@ -39,7 +39,7 @@ export class Items {
   /** Back on the track after a fall: nothing sticks to a rider any more. */
   clean(S) { for (const k of MARKS) S[k] = 0; S.push.t = 0; }
   place(r) { return 1 + this.racers.filter(x => x !== r && (x.done ? !r.done || x.done < r.done : !r.done && x.sim.s > r.sim.s)).length; }
-  leader() { return this.racers.filter(x => !x.done).sort((x, y) => y.sim.s - x.sim.s)[0]; }
+  leader() { return this.racers.filter(x => !x.done && !x.out).sort((x, y) => y.sim.s - x.sim.s)[0]; }
   ahead(r, reach = REACH) { const s = r.sim.s; return this.racers.filter(x => x !== r && !x.done && x.sim.oob <= 0 && x.sim.s > s + 2 && x.sim.s < s + reach).sort((x, y) => x.sim.s - y.sim.s); }
   /** Who the player's item would go for right now. */
   target(r = this.me, id = r.item?.id) { if (id === 'slipper') { const L = this.leader(); return L === r ? null : L; } if (!['ball', 'poop', 'plunger', 'loo'].includes(id)) return null; const L = this.ahead(r); return L.find(x => x.sim.mode !== 'crash') || L[0] || null; }

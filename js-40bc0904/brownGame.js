@@ -12,7 +12,7 @@ import { ICON } from './icons.js';
 /** Everybody rides with the same numbers, so only riding and picking decide. */
 export const EVEN = { speed: 6, edge: 5.5, air: 6, spin: 6.5, guts: 5.5 };
 /** How good the computer riders are (levels.mjs measures it). w: pace, k: skill, t: how much less they throw. The five of them spread out around it. */
-export const LEVELS = { easy: { name: 'Easy', w: .72, k: .14, t: .65 }, normal: { name: 'Normal', w: .87, k: .42 }, hard: { name: 'Hard', w: .97, k: .8 } };
+export const LEVELS = { easy: { name: 'Easy', w: .64, k: .14, t: .65 }, normal: { name: 'Normal', w: .845, k: .42 }, hard: { name: 'Hard', w: .93, k: .8 } };
 const LIMIT = 30; // seconds the others get once the first rider is over the line
 const KEG = 1.02, g0 = {}; // how high a rider stands on the start line
 const v = new THREE.Vector3(), WATER = { r: .35, g: .75, b: 1.15 };
@@ -38,7 +38,7 @@ export class BrownRun {
   keep() { if (this.m.picker === this.mine) this.m.skip(); }
   /** Everybody on the start line, with their own abilities. Returns the rules for this race. */
   cast(ev, pl) {
-    const g = this.g, X = this.m.d.grid[ev.race].map(i => -7.5 + i * 3);
+    const g = this.g, X = this.m.d.grid[ev.race].map((i, _, L) => (i - (L.length - 1) / 2) * 3);
     this.R = this.seats.map((s, i) => {
       const d = this.def(i), n = this.name(i); let r = pl; if (i !== this.mine) r = g.add({ ...d, name: n, full: s.n || d.full }, EVEN, ev.from, 0, s.b ? { skill: s.k, style: s.y, seed: s.s + ev.race, aggro: .12 } : null); else if (s.n) pl.def = { ...pl.def, name: n, full: n };
       r.seat = i; r.kit = this.m.d.kit[i].map(k => k && { ...k }); r.taste = s.t; r.pace = s.b ? s.w : 0; r.start = ''; r.hop = 0; r.sim.reset(ev.from, X[i]); r.keg = r.sim.pos.clone(); r.began = i === this.mine ? '' : Spark.luck(s.k ?? .5); r.leave = { green: .06, near: .2, none: .55 + Math.random() * .9, burst: -1 }[r.began] ?? -1; r.sim.pos.y += KEG; r.pp.copy(r.sim.pos); return r;
@@ -75,7 +75,7 @@ export class BrownRun {
   }
   smoke(p, n, k = 3) { for (let i = 0; i < n; i++) { const c = .1 + Math.random() * .14; this.g.fx.snow.add(p.x + (Math.random() - .5), p.y + Math.random(), p.z + (Math.random() - .5), (Math.random() - .5) * k, 1.5 + Math.random() * k, (Math.random() - .5) * k, .9 + Math.random() * .8, 1.6, c, c, c * 1.1, .6, -1, 1.2); } }
   /** Riders from first to last, right now. */
-  order() { return [...this.R].sort((a, b) => (a.done || 1e6 - a.sim.s) - (b.done || 1e6 - b.sim.s)); }
+  order() { const at = r => r.done || (r.out ? 2e6 : 1e6) - r.sim.s; return [...this.R].sort((a, b) => at(a) - at(b)); }
   step(dt) {
     if (this.g.ev.tutor) return this.g.ev.tutor.tick(dt);
     const g = this.g, N = g.ev.net && g.net, t = g.st.time + (g.finished ? g.st.after || 0 : 0); if (!this.first && this.R.some(r => r.done)) this.first = t; this.left = this.first ? Math.max(0, LIMIT - (t - this.first)) : 0;
@@ -89,7 +89,7 @@ export class BrownRun {
   }
   /** The race is settled: hand out the points. */
   raceOver() { this.m.finish((this.held || this.order()).map(r => r.seat)); this.settled(); this.g.ui.points(); }
-  settled() { const n = this.m.d.places.length; this.over = this.R && this.g.ev?.brown && this.g.ev.race === n - 1 ? this.R.map(r => ({ tally: r.tally, t: r.done })) : null; if (this.m.over) this.tallyUp(); }
+  settled() { const n = this.m.d.places.length; this.over = this.R && this.g.ev?.brown && this.g.ev.race === n - 1 ? this.g.me.tally : null; if (this.m.over) this.tallyUp(); }
   tallyUp() { const S = this.save, T = this.m.table(), p = 1 + T.findIndex(x => x.seat === this.mine); S.played++; if (p === 1) S.won++; S.best = S.best ? Math.min(S.best, p) : p; C.store(); }
 
   // ---- in the race, drawn and heard ----
@@ -117,8 +117,8 @@ export class BrownRun {
       if (me) { g.shake = Math.max(g.shake, .25); In.rumble(.5, .4, 160); const k = e.slot ? 'br-two' : 'br-use'; if (!K[k]) { K[k] = 1; C.store(); U.untip(k); } U.slotDo(e.slot, 'hit'); }
     }
     if (e.type === 'jet') {
-      A.fx('rocket', mine ? 1 : near * .6, pan); A.fx('kegblast', mine ? .75 : near * .35, pan); fx.burst(up(.4), mine ? 110 : 34, 17, { r: 4, g: 1.7, b: .4 }, .45, .8); fx.puff(up(.1), mine ? 60 : 20, 12, .9, S.vel, 5); fx.ringAt(S.pos);
-      if (mine) { g.kick = 2.6; g.shake = Math.max(g.shake, .85); g.flash = Math.max(g.flash, .3); In.rumble(1, .9, 600); U.slotDo(2, 'hit'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
+      A.fx('rocket', mine ? 1 : near * .6, pan); A.fx('kegblast', mine ? .75 : near * .35, pan); fx.burst(up(.4), mine ? 60 : 24, 17, { r: 1.7, g: .6, b: .1 }, .4, .6); fx.puff(up(.1), mine ? 60 : 20, 12, .9, S.vel, 5); fx.ringAt(S.pos);
+      if (mine) { g.kick = 2.6; g.shake = Math.max(g.shake, .85); g.flash = Math.max(g.flash, .1); In.rumble(1, .9, 600); U.slotDo(2, 'hit'); if (!K['br-boost']) { K['br-boost'] = 1; C.store(); U.untip('br-boost'); } if (e.freed && !K['br-free']) { K['br-free'] = 1; C.store(); U.untip('br-free'); } }
     }
     if (e.type === 'peel') { sound('plop', near * .6); if (me) In.rumble(.2, .1, 50); } if (e.type === 'peelfly') view?.bit('peel', v.set(e.x, e.y + .4, e.z), S.vel, 1, 1.2, 2);
     if (e.type === 'slap') { if (e.n) { sound('smack'); if (near) { fx.burst(up(1), 26, 11, { r: 4, g: 3, b: 1 }, .3, .4); spray({ r: .97, g: 1, b: 1.05 }, 14, 9, 3, .2); } } if (me && !e.n) U.call('Nobody in reach', 'The salami only hits riders right beside you'); }

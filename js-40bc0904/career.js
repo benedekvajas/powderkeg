@@ -65,7 +65,9 @@ export const LESSONS = [
 // The first step of the roguelike mode: one race that tests spending the Fuse on abilities. Not part of the career.
 export const SHORT = { id: 'short', short: true, type: 'race', zone: 'neon', name: 'Short Fuse', from: M.Z2 + 30, to: M.FINISH, skill: .3, goals: [] };
 export const NEED = { neon: 0, timber: 2, crown: 5, all: 9, mountain: 0, city: 0, cinder: 0, slip: 0 }; // medals of any colour that open each area
-export const PLACE = { neon: 'Neonfall', timber: 'Ember Timber', crown: 'The Crown', all: 'Peak to Base', mountain: 'Powderkeg Peak', city: 'Halogen', cinder: 'Cinder Run', slip: 'Slipstream' };
+export const PLACE = { neon: 'Neonfall', timber: 'Ember Timber', crown: 'The Crown', all: 'Top to bottom', mountain: 'Powderkeg Peak', city: 'Halogen', cinder: 'Cinder Run', slip: 'Slipstream' };
+/** The name of the map something is ridden on: one name for one map, wherever it shows up. The mountain is one map with three areas. */
+export const mapOf = e => { const area = !e.course && ['neon', 'timber', 'crown'].includes(e.zone) && PLACE[e.zone]; return e.items || e.brown ? e.name : e.course ? PLACE[e.zone] : `${PLACE.mountain}${area ? `, ${e.type === 'free' ? 'from ' : ''}${area}` : ''}`; };
 /** Medals it takes to ride this event. */
 export const needOf = e => Math.max(NEED[e.zone] || 0, e.need || 0);
 export const eventOf = id => EVENTS.find(e => e.id === id);

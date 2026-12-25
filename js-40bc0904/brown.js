@@ -28,11 +28,11 @@ export const parts = (id, lv = 1) => (lv > 1 ? 1 : KIT[id].parts) || 1; // an up
 export const price = (id, lv) => parts(id, lv) * COST;
 /** The numbers behind it, for the plain and the upgraded version. Tuned with arena.mjs. */
 export const P = {
-  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.3 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 3.3 }],
+  ball: [{ n: 1, keep: .45, wob: 1, slow: 3.4, top: 16, push: 2.7 }, { n: 3, keep: .45, wob: 1, slow: 3.4, top: 16, push: 3.8 }],
   banana: [{ n: 4, gap: .26, wide: 2.2, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4 }, { n: 7, gap: .14, wide: 3.4, keep: .35, spin: 1.4, slow: 2, top: 11, push: 2.4, eat: 1.8 }],
   plunger: [{ reach: 110, t: 3.2, a: 17, cap: 1.44, top: 17, sling: 1.4, slow: 1.6 }, { reach: 200, t: 3.4, a: 17, cap: 1.44, top: 17, sling: 1.4, slow: 1.6 }],
   loo: [{ n: 1, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 1.4 }, { n: 2, t: 3.2, keep: .75, slow: 3.2, top: 25, push: 2.1 }],
-  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.8 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 3.9 }],
+  salami: [{ R: 7, n: 1, keep: .5, slow: 2, top: 14, push: 1.5 }, { R: 10.5, n: 2, keep: .5, slow: 2.4, top: 14, push: 3.2 }],
 };
 /** Whoever is behind fills the Fuse faster: `more` on top of the usual at `far` metres behind the leader, nothing up to `near`. */
 export const CHASE = { near: 25, far: 250, more: 1 };
@@ -74,7 +74,18 @@ const mix = (a, rnd) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { c
 export class Match {
   constructor(n = 6, rnd = Math.random) {
     this.rnd = rnd; const K = [...KINDS].sort((a, b) => a < b ? -1 : 1), deal = mix([...K, K[rnd() * K.length | 0]], rnd); // five abilities, six riders: one is dealt twice
-    this.d = { fuse: [0, 1, 2].map(() => 1 + rnd() * 999998 | 0), grid: [0, 1, 2].map(() => mix([0, 1, 2, 3, 4, 5], rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % deal.length], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+    this.d = { fuse: [0, 1, 2].map(() => 1 + rnd() * 999998 | 0), grid: [0, 1, 2].map(() => mix(Array.from({ length: n }, (_, i) => i), rnd)), race: 0, pts: Array(n).fill(0), last: Array.from({ length: n }, (_, i) => i), kit: Array.from({ length: n }, (_, i) => [{ id: deal[i % deal.length], lv: 1 }, null]), places: [], gain: [], left: null, turn: 0, order: [] };
+  }
+  /** Somebody comes in between two races and gets a new place at the end of the list. was: what leave() gave back for somebody who was here before. */
+  join(was) {
+    const d = this.d, i = d.pts.length, some = no => { const L = KINDS.filter(id => id !== no); return { id: L[this.rnd() * L.length | 0], lv: 1 }; }, kit = was ? was.kit.map(k => k && { ...k }) : [some(), null]; if (d.places.length > 1 && !kit[1]) kit[1] = some(kit[0].id); // whoever comes before the last race gets two abilities, like everybody else, and then an upgrade
+    d.pts.push(was?.pts || 0); d.gain.push(was?.got === d.race ? was.gain : 0); d.kit.push(kit); d.last.push(i); d.grid.forEach(L => L.push(i)); d.places.forEach((L, j) => { if (L[was?.at[j]] === -1) L[was.at[j]] = i; });
+    if (d.left) if (was?.got === d.race && was.picked) { d.order.unshift(i); d.turn++; } else d.order.push(i); return i; // picks last, but nobody picks twice
+  }
+  /** Somebody is gone for good: their place closes up. The races they rode keep a gap (-1), so that nobody else's results change. Returns what they had. */
+  leave(i) {
+    const d = this.d, k = d.order.indexOf(i), was = { pts: d.pts[i], kit: d.kit[i], gain: d.gain[i] || 0, at: d.places.map(L => L.indexOf(i)), got: d.race, picked: +(k >= 0 && k < d.turn) }, out = L => { const x = L.indexOf(i); if (x >= 0) L.splice(x, 1); L.forEach((s, j) => { if (s > i) L[j]--; }); }; if (k >= 0 && k < d.turn) d.turn--;
+    for (const L of [d.pts, d.gain, d.kit]) L.splice(i, 1); for (const L of [d.last, d.order, ...d.grid]) out(L); for (const L of d.places) L.forEach((s, j) => { L[j] = s === i ? -1 : s > i ? s - 1 : s; }); return was;
   }
   get final() { return this.d.race === 2; }
   get over() { return this.d.places.length === 3; }
@@ -202,7 +213,7 @@ export class Brown extends Items {
   }
 
   step(dt) {
-    this.time += dt; this.meCd -= dt; let top = 0; for (const r of this.racers) if (r.sim.s > top) top = r.sim.s;
+    this.time += dt; this.meCd -= dt; let top = 0; for (const r of this.racers) if (!r.out && r.sim.s > top) top = r.sim.s;
     for (const r of this.racers) { r.chase = r.done ? 0 : clamp((top - r.sim.s - CHASE.near) / (CHASE.far - CHASE.near)) * CHASE.more; r.sim.fillRate = 1 + r.chase; }
     for (const r of this.racers) { const S = r.sim; if (!(S.heavy > 0)) continue; S.heavy -= dt; if (r.net || S.mode === 'crash' || S.oob > 0) continue; if (S.mode === 'rail') S.railV = Math.min(S.railV, lerp(S.railV, S.heavyTop, WEIGH * dt)); else { const v = Math.hypot(S.vel.x, S.vel.z); if (v > S.heavyTop) { const k = 1 - WEIGH * dt * (1 - S.heavyTop / v); S.vel.x *= k; S.vel.z *= k; } } }
     for (const r of this.racers) {

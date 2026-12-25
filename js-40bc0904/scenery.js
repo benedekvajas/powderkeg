@@ -232,16 +232,16 @@ export class Scenery {
       }
     }
     for (const r of M.rails) {
-      if (r.s < s0 || r.s >= s1) continue;
+      if (r.end < s0 || r.s >= s1) continue; const n = r.pts.length - 1, here = i => { const s = r.s + r.len * i / n; return s >= s0 && s < s1; }; // every piece belongs to the stretch it lies in: a long rail must not vanish under the rider because its start is far behind
       const rad = r.log ? .27 : r.neon ? .1 : .11, c = r.log ? col('#8b5e3a') : r.neon ? col(PAL.neon[(r.s | 0) % 5]).multiplyScalar(1.7) : col(r.s < M.S1 ? '#ff6a2c' : '#d8dee6'), tgt = r.neon ? L : B, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
       r.pts.forEach((q0, i) => {
-        if (!i) return; a.copy(r.pts[i - 1]); b.copy(q0); d.subVectors(b, a); const len = d.length();
+        if (!i || !here(i - 1)) return; a.copy(r.pts[i - 1]); b.copy(q0); d.subVectors(b, a); const len = d.length();
         const mm = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(.5).setY((a.y + b.y) / 2 - rad), new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize()), new THREE.Vector3(rad, len * 1.02, rad));
         tgt.add(r.log ? G.cyl : G.cyl6, mm, c, r.log ? n => n.y > .55 ? 1.9 : 1 : null);
         if (r.neon) B.add(G.box, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(.5).setY((a.y + b.y) / 2 - .34), new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize()), new THREE.Vector3(.2, len * 1.02, .2)), col('#1c2c40'));
         if (i % 4 === 1 || i === r.pts.length - 1) { const g = M.ground(b.x, b.z, {}); const h = Math.min(b.y - g.h + .6, 40); if (h < 14) B.add(G.cyl, mat(b.x, b.y - h / 2 - rad, b.z, 0, r.log ? .16 : .07, h, r.log ? .16 : .07), col(r.log ? '#5c3f28' : '#33475c')); }
       });
-      const e = r.pts[0]; if (!r.neon) B.add(G.orb, mat(e.x, e.y - rad, e.z, 0, rad * 1.35), c);
+      const e = r.pts[0]; if (!r.neon && here(0)) B.add(G.orb, mat(e.x, e.y - rad, e.z, 0, rad * 1.35), c);
     }
   }
 
